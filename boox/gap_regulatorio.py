@@ -99,25 +99,15 @@ def _grupos_equivalencia(testes):
             if a != b: pai[max(a, b)] = min(a, b)
     return {i: raiz(i) for i in pai}
 
-def analisar(pasta, tipo_instituicao=None, hoje=None, atividades=None, tipos_fundo=None):
-    """atividades: None = todas (padrao, sem filtro); ou lista de valores do enum `atividade`."""
+def filtrar_aplicaveis(testes, tipo_instituicao=None, hoje=None, atividades=None, tipos_fundo=None):
+    """Filtra os testes canonicos aplicaveis: status ativo/proposto, tipo de
+    instituicao, atividades, tipos de fundo e vigencia; deduplica equivale_a
+    (um representante, o menor id, por grupo). Reusado por boox.chassi_cobertura.
+
+    tipo_instituicao None = todos os tipos; atividades/tipos_fundo None = sem filtro."""
     hoje = hoje or datetime.date.today().isoformat()
     ativ_set = set(atividades) if atividades is not None else None
     tf_set = set(tipos_fundo) if tipos_fundo is not None else None
-    canon = _canonico_dir(pasta)
-    if not canon: return {"erro":"Camada canonica nao encontrada"}
-    testes = _ler(os.path.join(canon,"B_TESTES_canonico.csv"))
-    fr = _ler(os.path.join(canon,"B_FR_canonico.csv"))
-    riscos_canon = _ler(os.path.join(canon,"B6_riscos_canonico.csv"))
-    execs = _ler(os.path.join(pasta,"B_TESTES_execucao.csv"))
-    controles = _ler(os.path.join(pasta,"B5_controles.csv"))
-    bmap = _ler(os.path.join(pasta,"B_MAP_taxonomia.csv"))
-
-    # de-para risco local -> canonico
-    canon_by_local = {m["termo_local_id"]: m["canonico_id"]
-                      for m in bmap if m.get("dominio") == "risco"
-                      and m.get("status") in ("aprovado", "ajustado")}
-
     grupo = _grupos_equivalencia(testes)
 
     candidatos=[]; fora_vigencia=[]; excluidos_por_norma=defaultdict(int)
@@ -158,7 +148,38 @@ def analisar(pasta, tipo_instituicao=None, hoje=None, atividades=None, tipos_fun
             equivalentes_agrupados.append({"representante":lst_g[0]["id"],
                                            "equivalentes":[x["id"] for x in lst_g[1:]]})
     aplicaveis.sort(key=lambda x: x["id"])
-    rep_do_grupo = {g: lst_g[0]["id"] for g, lst_g in por_grupo.items()}
+    return {"aplicaveis": aplicaveis, "fora_vigencia": fora_vigencia,
+            "equivalentes_agrupados": equivalentes_agrupados, "grupo": grupo,
+            "rep_do_grupo": {g: lst_g[0]["id"] for g, lst_g in por_grupo.items()},
+            "excluidos_por_norma": excluidos_por_norma,
+            "excluidos_por_atividade": excluidos_por_atividade,
+            "excluidos_por_tipo_fundo": excluidos_por_tipo_fundo}
+
+def analisar(pasta, tipo_instituicao=None, hoje=None, atividades=None, tipos_fundo=None):
+    """atividades: None = todas (padrao, sem filtro); ou lista de valores do enum `atividade`."""
+    hoje = hoje or datetime.date.today().isoformat()
+    ativ_set = set(atividades) if atividades is not None else None
+    tf_set = set(tipos_fundo) if tipos_fundo is not None else None
+    canon = _canonico_dir(pasta)
+    if not canon: return {"erro":"Camada canonica nao encontrada"}
+    testes = _ler(os.path.join(canon,"B_TESTES_canonico.csv"))
+    fr = _ler(os.path.join(canon,"B_FR_canonico.csv"))
+    riscos_canon = _ler(os.path.join(canon,"B6_riscos_canonico.csv"))
+    execs = _ler(os.path.join(pasta,"B_TESTES_execucao.csv"))
+    controles = _ler(os.path.join(pasta,"B5_controles.csv"))
+    bmap = _ler(os.path.join(pasta,"B_MAP_taxonomia.csv"))
+
+    # de-para risco local -> canonico
+    canon_by_local = {m["termo_local_id"]: m["canonico_id"]
+                      for m in bmap if m.get("dominio") == "risco"
+                      and m.get("status") in ("aprovado", "ajustado")}
+
+    filt = filtrar_aplicaveis(testes, tipo_instituicao, hoje, atividades, tipos_fundo)
+    aplicaveis = filt["aplicaveis"]; fora_vigencia = filt["fora_vigencia"]
+    equivalentes_agrupados = filt["equivalentes_agrupados"]; grupo = filt["grupo"]
+    rep_do_grupo = filt["rep_do_grupo"]; excluidos_por_norma = filt["excluidos_por_norma"]
+    excluidos_por_atividade = filt["excluidos_por_atividade"]
+    excluidos_por_tipo_fundo = filt["excluidos_por_tipo_fundo"]
     norma_aplicavel = {t.get("norma_id","") or "?" for t in aplicaveis}
     normas_excluidas = [{"norma_id":n,"testes_excluidos":q,"totalmente_excluida":n not in norma_aplicavel}
                         for n, q in sorted(excluidos_por_norma.items())]

@@ -4,6 +4,51 @@ Todas as mudanças notáveis do BooX são documentadas aqui.
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/).
 
+## [0.4.0] — 2026-12-01 (pacote) · canônico 1.12.0
+
+### Diagnóstico de chassi — fase 3: cobertura regulatória
+
+#### Adicionado
+- Canônico 1.12.0: `canonico/B_CHASSI_referencia.csv` (chassi de referência P0–P2, 147 nós,
+  `proposto`) e `canonico/B_CHASSI_vinculo_teste.csv` (cada teste canônico em exatamente um P2);
+  `canonico/validar.py` valida hierarquia, `area_ids` e vínculo.
+- `boox/chassi_cobertura.py`: casamento lexical (TF-IDF sobre tokens truncados em 6 caracteres,
+  com dicionário de siglas) entre o B1 e o chassi de referência, com restrição de domínio por P0;
+  classifica cada P2 de referência com teste aplicável como coberto, parcial ou ausente, com
+  confiança alta, média ou baixa.
+- Nova dimensão **Cobertura regulatória**: (testes em P2 cobertos + 0,5 × testes em P2 parciais) /
+  testes aplicáveis, também por regulador e por P1 de referência ("assunto ausente").
+- `B1_sugerido` ganha linhas `acao=novo` para cada P2 ausente ou parcial (pai sugerido ou
+  "novo P0: …", nível, base normativa, nº de testes, nº de alta criticidade, confiança,
+  `chassi_ref_id`) e a coluna `observacao` ("sem correspondencia no chassi de referencia").
+- `boox-chassi --tipo --atividades --tipos-fundo` (mesmos filtros do gap regulatório; sem tipo,
+  todos os testes). `analisar_chassi(..., tipo_instituicao=None, atividades=None, tipos_fundo=None)`.
+- Seção "Cobertura regulatória" no `.md`/`.json`, com aviso de que a referência está `proposto`
+  e o casamento é lexical.
+- App, aba Chassi: usa o perfil regulatório da barra lateral; mostra cobertura e lacunas; aceita
+  upload de um CSV de processos com qualquer nome; seletor de demo (Banco Modelo ou chassi
+  sintético P0–P4) com aviso destacado de dados de demonstração.
+- `tests/test_chassi_cobertura.py`.
+
+- Domínio por duas vias: árvore (até 3 P0 de referência com score ≥ 0,6 × o maior) **ou** P1
+  (algum P1 do P0 do banco com sim ≥ 0,25 com algum P1 do domínio, `LIMIAR_DOMINIO_P1`). O
+  `.json` registra a via de cada domínio aceito e o par P1 que a disparou. O limiar 0,20 foi
+  testado e descartado: abria CH.RIS e CH.AUD por termos genéricos no Banco Modelo.
+- Pai sugerido das lacunas: nó mais similar ao P1 de referência abaixo do P0, entre os P0 do
+  banco que aceitam o domínio, com sim ≥ 0,12 (`LIMIAR_PAI`) e nível < `nivel_alvo` (o novo nó
+  nunca passa do nível alvo). Se nenhum atinge isso, o pai é o P0 do banco com maior
+  similaridade de árvore entre os que aceitaram o domínio com evidência P1. Domínio aceito só
+  pela via árvore, ou não aceito por nenhum P0 do banco, gera `novo P0: …`. Cada lacuna traz
+  `sim_pai`.
+
+#### Mudado
+- Pesos do índice: estrutura 0,25; profundidade 0,10; gradiente 0,25; forma 0,15; cobertura 0,25.
+  Sem chassi de referência a cobertura é n/a e o peso é redistribuído. Detalhamento por P0 e por
+  ramo continua com as quatro primeiras dimensões.
+- `gap_regulatorio.filtrar_aplicaveis()` extraída de `analisar()` (sem mudança de resultado) e
+  reusada pela cobertura.
+- App: tipo de instituição, atividades e tipos de fundo passaram da aba Gap para a barra lateral.
+
 ## [0.3.0] — 2026-12-01 (pacote)
 
 ### Diagnóstico de chassi — fase 1

@@ -9,6 +9,8 @@ Checa:
   - hierarquia: area.dominio_id existe; disciplina.dominio_2linha existe
   - parent_id de riscos aponta para risco existente
   - testes: equivale_a existente e sem ciclos; vigencia_* em AAAA-MM-DD
+  - chassi de referencia: ids unicos, pai existente, nivel = nivel do pai + 1,
+    area_ids existentes; vinculo: todo teste em exatamente um P2 existente
 
 Uso: python validar.py
 Saida: lista de problemas; codigo 0 se tudo ok, 1 se ha erros.
@@ -132,6 +134,57 @@ def main():
                 ciclicos.add(i)
         if ciclicos:
             erros.append(f"[testes] equivale_a ciclico envolvendo: {', '.join(sorted(ciclicos))}")
+    # ---- extensao fase 3: chassi de referencia e vinculo teste -> P2 ----
+    ch_path = _os.path.join(AQUI, "B_CHASSI_referencia.csv")
+    vc_path = _os.path.join(AQUI, "B_CHASSI_vinculo_teste.csv")
+    ch = ler("B_CHASSI_referencia.csv") if _os.path.exists(ch_path) else []
+    vc = ler("B_CHASSI_vinculo_teste.csv") if _os.path.exists(vc_path) else []
+    if ch:
+        checa_dup(ch, "chassi"); checa_subst(ch, "chassi")
+        ch_por_id = {}
+        for x in ch: ch_por_id.setdefault(x["id"], x)
+        org_ids = dom_ids | are_ids
+        def _nv(x):
+            v = x.get("nivel","").strip()
+            return int(v) if v.isdigit() else None
+        for x in ch:
+            nv = _nv(x); p = x.get("parent_id","").strip()
+            if nv is None or nv > 2:
+                erros.append(f"[chassi] {x['id']}: nivel '{x.get('nivel','')}' invalido (esperado 0, 1 ou 2)")
+                continue
+            if nv == 0 and p:
+                erros.append(f"[chassi] {x['id']}: P0 com parent_id '{p}'")
+            if nv > 0:
+                if not p:
+                    erros.append(f"[chassi] {x['id']}: nivel {nv} sem parent_id")
+                elif p not in ch_por_id:
+                    erros.append(f"[chassi] {x['id']}: parent_id '{p}' nao existe")
+                elif _nv(ch_por_id[p]) != nv - 1:
+                    erros.append(f"[chassi] {x['id']}: nivel {nv} != nivel do pai '{p}' + 1")
+            for a in x.get("area_ids","").strip().split("|"):
+                if a and a not in org_ids:
+                    erros.append(f"[chassi] {x['id']}: area_id '{a}' nao existe em B_ORG_areas/B_ORG_dominios")
+        p2_ids = {x["id"] for x in ch if _nv(x) == 2}
+        ts_ids_all = {x["id"] for x in ts}
+        vinc_por_teste = {}
+        for v in vc:
+            cid = v.get("chassi_id","").strip(); tid = v.get("teste_id","").strip()
+            if cid not in ch_por_id:
+                erros.append(f"[vinculo] {tid}: chassi_id '{cid}' nao existe")
+            elif cid not in p2_ids:
+                erros.append(f"[vinculo] {tid}: chassi_id '{cid}' nao e de nivel 2")
+            if ts and tid not in ts_ids_all:
+                erros.append(f"[vinculo] teste_id '{tid}' nao existe em B_TESTES_canonico")
+            vinc_por_teste.setdefault(tid, []).append(cid)
+        for x in ts:
+            n = len(vinc_por_teste.get(x["id"], []))
+            if n != 1:
+                erros.append(f"[vinculo] {x['id']}: vinculado a {n} P2 (esperado exatamente 1)")
+        print(f"  chassi_referencia={len(ch)} (P0={sum(1 for x in ch if _nv(x)==0)} "
+              f"P1={sum(1 for x in ch if _nv(x)==1)} P2={len(p2_ids)}) vinculos={len(vc)}")
+    elif vc:
+        erros.append("[vinculo] B_CHASSI_vinculo_teste.csv presente sem B_CHASSI_referencia.csv")
+
     if fr or ts:
         propostos_ts = sum(1 for x in ts if x.get("status")=="proposto")
         print(f"  fatores={len(fr)} testes_canonicos={len(ts)} (propostos={propostos_ts})")

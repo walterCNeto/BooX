@@ -67,15 +67,16 @@ class TestDefeitosDoExemplo(unittest.TestCase):
 
     def test_pesos_somam_1(self):
         self.assertAlmostEqual(sum(chassi.PESOS.values()), 1.0)
-        self.assertEqual(chassi.PESOS, {"estrutura": 0.30, "profundidade": 0.10,
-                                        "gradiente": 0.35, "forma": 0.25})
+        self.assertEqual(chassi.PESOS, {"estrutura": 0.25, "profundidade": 0.10,
+                                        "gradiente": 0.25, "forma": 0.15, "cobertura": 0.25})
 
     def test_indice_e_combinacao_dos_pesos(self):
         r = self.rel
         esperado = (chassi.PESO_ESTRUTURA * r["score_estrutura"]
                     + chassi.PESO_PROFUNDIDADE * r["score_profundidade"]
                     + chassi.PESO_GRADIENTE * r["score_gradiente"]
-                    + chassi.PESO_FORMA * r["score_forma"])
+                    + chassi.PESO_FORMA * r["score_forma"]
+                    + chassi.PESO_COBERTURA * r["score_cobertura"])
         self.assertAlmostEqual(r["indice"], esperado, delta=0.002)
 
     def test_ramo_raso_fora_do_score_estrutura(self):
@@ -143,8 +144,8 @@ class TestEstruturaSintetica(unittest.TestCase):
 
 class TestRedistribuicaoDePeso(unittest.TestCase):
     def test_funcao_redistribui_peso_de_dimensao_na(self):
-        notas = {"estrutura": 1.0, "profundidade": 0.5, "gradiente": None, "forma": 0.2}
-        esperado = (0.30 * 1.0 + 0.10 * 0.5 + 0.25 * 0.2) / (0.30 + 0.10 + 0.25)
+        notas = {"estrutura": 1.0, "profundidade": 0.5, "gradiente": None, "forma": 0.2, "cobertura": None}
+        esperado = (0.25 * 1.0 + 0.10 * 0.5 + 0.15 * 0.2) / (0.25 + 0.10 + 0.15)
         self.assertAlmostEqual(chassi.indice_ponderado(notas), esperado)
         self.assertIsNone(chassi.indice_ponderado({k: None for k in chassi.PESOS}))
 
@@ -157,10 +158,13 @@ class TestRedistribuicaoDePeso(unittest.TestCase):
             rel = chassi.analisar_chassi(p, usar_corpus_canonico=False)
         self.assertIsNone(rel["score_gradiente"])
         self.assertEqual(rel["por_p0"][0]["gradiente"], None)
-        # estrutura 1, profundidade 0/4 = 0, forma 1 (substantivo sem detalhe)
-        esperado = (0.30 * 1.0 + 0.10 * 0.0 + 0.25 * 1.0) / 0.65
+        # estrutura 1, profundidade 0/4 = 0, forma 1 (substantivo sem detalhe);
+        # por P0 nao ha cobertura: peso redistribuido entre estrutura, profundidade e forma
+        esperado_p0 = (0.25 * 1.0 + 0.10 * 0.0 + 0.15 * 1.0) / 0.50
+        self.assertAlmostEqual(rel["por_p0"][0]["indice"], round(esperado_p0, 3), places=3)
+        cob = rel["score_cobertura"]
+        esperado = (0.25 * 1.0 + 0.10 * 0.0 + 0.15 * 1.0 + 0.25 * cob) / 0.75
         self.assertAlmostEqual(rel["indice"], round(esperado, 3), places=3)
-        self.assertAlmostEqual(rel["por_p0"][0]["indice"], round(esperado, 3), places=3)
         self.assertIn("n/a", chassi.render_md(rel))
 
 

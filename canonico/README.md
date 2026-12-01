@@ -26,6 +26,28 @@ bancos comerciais brasileiros observada em relatórios públicos de Pilar 3.
 | `B_ORG_areas.csv` | ~73 áreas funcionais dentro dos domínios |
 | `B6_riscos_canonico.csv` | 20 riscos R0 canônicos (ancorados no Pilar 3) |
 | `B9_disciplinas_canonico.csv` | 21 disciplinas de risco transversais |
+| `B_FR_canonico.csv` | fatores de risco canônicos |
+| `B_TESTES_canonico.csv` | testes regulatórios canônicos (norma, artigo, aplicabilidade, criticidade) |
+| `B_CHASSI_referencia.csv` | chassi de referência: 147 nós de processo P0–P2 (14 P0, 44 P1, 89 P2), status `proposto` |
+| `B_CHASSI_vinculo_teste.csv` | vínculo de cada teste canônico a exatamente um P2 do chassi de referência |
+
+## Chassi de referência (v1.12.0)
+
+`B_CHASSI_referencia.csv` descreve uma hierarquia de processos genérica (P0 macroprocesso,
+P1 processo, P2 subprocesso) contra a qual o diagnóstico de chassi (`boox-chassi`, dimensão
+**Cobertura regulatória**) compara o B1 de cada instituição.
+
+Colunas: `id;nivel;parent_id;nucleo;nome;descricao;termos_chave;area_ids;status;substituido_por`.
+`termos_chave` e `area_ids` são listas separadas por `|`; `area_ids` aponta para
+`B_ORG_dominios`/`B_ORG_areas`.
+
+`B_CHASSI_vinculo_teste.csv` (`chassi_id;teste_id;status`) liga cada teste de
+`B_TESTES_canonico.csv` a **exatamente um** P2. O `validar.py` verifica ids únicos, pai
+existente com nível = nível do pai + 1, `area_ids` existentes, todo teste vinculado a um
+único P2 e todo `chassi_id` do vínculo existente e de nível 2.
+
+Todos os nós e vínculos estão `proposto` até validação. Ao adicionar um teste canônico,
+vincule-o a um P2 no mesmo commit.
 
 ## As três linhas de defesa
 

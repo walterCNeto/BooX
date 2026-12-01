@@ -1,4 +1,4 @@
-# Diagnóstico de chassi — fase 1
+# Diagnóstico de chassi
 
 O "chassi" é a hierarquia de processos da instituição (Book B1, níveis P0 a P4).
 Todo o resto do BooX (riscos, controles, testes, apontamentos) se pendura nele,
@@ -15,18 +15,23 @@ serve para gerar o `B1_sugerido.xlsx`.
 
 ```bash
 boox-chassi <pasta_ou_B1.csv> --out <dir> [--nivel-alvo N] [--sem-corpus]
+            [--tipo <tipo>] [--atividades "a|b"] [--tipos-fundo "a|b"]
 # ou
 python -m boox.chassi examples/chassi_exemplo --out output/chassi
 ```
 
 ```python
 from boox.chassi import analisar_chassi
-rel = analisar_chassi("examples/banco_modelo_sa", nivel_alvo=4, usar_corpus_canonico=True)
-rel["indice"], rel["score_estrutura"], rel["score_profundidade"], rel["score_gradiente"], rel["score_forma"]
+rel = analisar_chassi("examples/banco_modelo_sa", nivel_alvo=4, usar_corpus_canonico=True,
+                      tipo_instituicao="banco_multiplo", atividades=None, tipos_fundo=None)
+rel["indice"], rel["score_estrutura"], rel["score_profundidade"], rel["score_gradiente"],
+rel["score_forma"], rel["score_cobertura"], rel["cobertura"]
 ```
 
 - `nivel_alvo` (padrão 4): nível mínimo esperado das folhas.
 - `--sem-corpus`: não usa os testes canônicos no corpus de informação (só o próprio B1).
+- `--tipo`, `--atividades`, `--tipos-fundo`: filtram os testes canônicos aplicáveis da
+  dimensão Cobertura, exatamente como no gap regulatório. Sem `--tipo`, todos os testes contam.
 
 ## Entrada
 
@@ -144,14 +149,108 @@ colegiado, produto, documento normativo, artefato). Não-processos contam como i
 score_forma = nós_com_forma_compatível / total_de_nós
 ```
 
+## Dimensão 4 — Cobertura regulatória (fase 3)
+
+Implementada em `boox/chassi_cobertura.py`. Compara o B1 com o **chassi de referência** do
+canônico (`canonico/B_CHASSI_referencia.csv`, P0–P2) e mede quanto dos testes canônicos
+aplicáveis cai em subprocessos (P2) de referência que têm um nó correspondente no B1. Cada
+teste canônico está vinculado a exatamente um P2 (`canonico/B_CHASSI_vinculo_teste.csv`).
+
+### Algoritmo
+
+1. **Testes aplicáveis**: `gap_regulatorio.filtrar_aplicaveis` — status `ativo`/`proposto`,
+   tipo de instituição, atividades, tipos de fundo, vigência e deduplicação por `equivale_a`
+   (um representante, o menor id). Sem tipo, todos os testes.
+2. **Tokenização**: minúsculas, sem acentos, tokens `[a-z0-9]+` com 3+ letras fora das
+   stopwords, **truncados nos 6 primeiros caracteres** (`liquidez` → `liquid`, `seguranca` →
+   `segura`). Dicionário de siglas (`SIGLAS`, editável) acrescenta tokens, também truncados:
+
+   | Sigla | Acrescenta |
+   |---|---|
+   | kyc | conhec cliente identi qualif |
+   | pld | lavage dinhei |
+   | ft | terror |
+   | lgpd | privac dados pessoa |
+   | si | seguran inform |
+   | ti | tecnol |
+   | alm | liquid ativos passiv |
+   | pcn | contin negoci |
+   | bia | impact negoci |
+   | coaf | comuni suspei |
+   | pep | pessoa expost polit |
+   | cyber | cibern |
+   | compliance | confor |
+
+   Siglas de 2 letras (`si`, `ti`, `ft`) só geram a expansão (o próprio token tem menos de 3 letras).
+3. **Documentos**:
+   - nó de referência = nome ×2 + descrição + `termos_chave` + nomes dos ancestrais + títulos
+     de todos os testes vinculados a ele;
+   - nó do banco = nome ×2 + descrição + nomes dos ancestrais;
+   - **árvore** = cada P0 com todos os descendentes (texto próprio de cada nó, sem repetir
+     ancestrais), dos dois lados.
+4. **TF-IDF**: peso `(1 + ln tf) · ln((N + 1) / (df + 1))`, com `N` e `df` sobre o corpus de
+   todos os documentos acima (nós e árvores, referência e banco). Vetores normalizados
+   (norma L2); similaridade = cosseno.
+5. **Domínio**: um P0 de referência D é aceito para o P0 do banco B por uma de duas vias:
+   - **árvore**: D está entre as até 3 referências de maior similaridade de árvore com B, com
+     score ≥ 0,6 × o maior;
+   - **P1**: algum P1 descendente de B tem similaridade ≥ 0,25 (`LIMIAR_DOMINIO_P1`) com algum
+     P1 de referência de D (vetores de nó, que incluem o nome do P0 ancestral).
+
+   O `.json` registra, em `cobertura.dominios[].referencia[]`, a via (`arvore`, `p1` ou
+   `arvore+p1`) e, pela via P1, o par que a disparou (`p1_banco`, `p1_ref`, `sim_p1`). Um nó do banco só pode casar com P2 de
+   referência cujo P0 esteja no domínio aceito do seu próprio P0. Nós sem raiz P0 válida
+   (órfãos, ciclos) não entram no casamento.
+6. **Casamento**: para cada P2 de referência com ≥ 1 teste aplicável, o melhor nó do banco
+   (maior cosseno; empate: nível mais profundo, depois menor id) entre os candidatos do domínio.
+
+   | Status | Regra |
+   |---|---|
+   | coberto | sim ≥ 0,20 **e** nó do banco em P1 ou abaixo |
+   | parcial | sim ≥ 0,12 (ou sim ≥ 0,20 quando o melhor nó é um P0) |
+   | ausente | demais casos (inclusive domínio vazio) |
+
+   | Confiança | Regra |
+   |---|---|
+   | alta | sim ≥ 0,30 |
+   | média | 0,20 ≤ sim < 0,30 |
+   | baixa | sim < 0,20 |
+
+   Constantes em `boox/chassi_cobertura.py`: `LIMIAR_COBERTO`, `LIMIAR_PARCIAL`,
+   `LIMIAR_CONF_ALTA`, `LIMIAR_CONF_MEDIA`, `DOMINIO_MAX_P0`, `DOMINIO_FRACAO_MAX`, `LIMIAR_DOMINIO_P1`,
+   `PESO_PARCIAL`.
+7. **Nota**:
+
+   ```
+   score_cobertura = (testes em P2 cobertos + 0,5 · testes em P2 parciais) / testes aplicáveis
+   ```
+
+   Também por regulador e por P1 de referência. Um P1 de referência cujos P2 (com teste
+   aplicável) estão todos ausentes é um **assunto ausente**. Testes aplicáveis sem vínculo
+   (não deveria ocorrer com o canônico validado) contam no denominador como ausentes.
+8. **Sugestões**: para cada P2 ausente ou parcial, uma linha `acao=novo` no `B1_sugerido` com
+   nome e descrição do P2 de referência; `pai_sugerido` = nó do banco mais similar ao **P1 de
+   referência** entre os nós **abaixo do P0** (P1 em diante) dos P0 do banco que aceitam o
+   domínio do P2, desde que sim ≥ 0,12 (`LIMIAR_PAI`) e nível < `nivel_alvo` (o novo nó nunca
+   passa do nível alvo). Se nenhum nó abaixo do P0 atinge isso, o pai é o **P0 do banco** com
+   maior similaridade de árvore entre os que aceitaram o domínio **com evidência P1** (via `p1`
+   ou `arvore+p1`). Se o domínio só foi aceito pela via árvore, ou se nenhum P0 do banco aceita
+   aquele domínio, a sugestão é `novo P0: <nome do P0 de referência>`. A lacuna traz `sim_pai` (cosseno entre o
+   P1 de referência e o pai; vazio para novo P0). `nivel` = nível do pai + 1 (1 quando o pai é um novo P0); `base_normativa` (normas distintas,
+   separadas por `|`), `n_testes`, `n_alta`, `confianca`, `chassi_ref_id`. Nós do banco com
+   sim < 0,12 contra **todos** os P2 de referência recebem `observacao` = "sem correspondencia
+   no chassi de referencia".
+
+Sem `B_CHASSI_referencia.csv` no canônico, a cobertura é **n/a** e o peso é redistribuído.
+
 ## Índice de qualidade do chassi
 
 ```
-indice = 0,30 · score_estrutura + 0,10 · score_profundidade + 0,35 · score_gradiente + 0,25 · score_forma
+indice = 0,25 · estrutura + 0,10 · profundidade + 0,25 · gradiente + 0,15 · forma + 0,25 · cobertura
 ```
 
 Os pesos são constantes no topo de `boox/chassi.py` (`PESO_ESTRUTURA`, `PESO_PROFUNDIDADE`,
-`PESO_GRADIENTE`, `PESO_FORMA`).
+`PESO_GRADIENTE`, `PESO_FORMA`, `PESO_COBERTURA`).
 
 **Dimensão n/a.** Quando uma dimensão não tem objeto de medida (gradiente sem arestas,
 profundidade sem folhas), ela é reportada como `n/a` e sai do índice; seu peso é
@@ -161,9 +260,10 @@ redistribuído proporcionalmente entre as demais:
 indice = Σ_{d válida} peso_d · nota_d / Σ_{d válida} peso_d
 ```
 
-Exemplo: um P0 isolado (sem filhos) não tem arestas; seu índice é
-`(0,30·estrutura + 0,10·profundidade + 0,25·forma) / 0,65`. A regra vale para o índice
-geral, por P0 e por ramo P1.
+Exemplo: um P0 isolado (sem filhos) não tem arestas; no detalhamento por P0 seu índice é
+`(0,25·estrutura + 0,10·profundidade + 0,15·forma) / 0,50`. A regra vale para o índice
+geral, por P0 e por ramo P1. A cobertura é medida sobre a instituição inteira e entra só no
+índice geral; o detalhamento por P0 e por ramo P1 usa as quatro primeiras dimensões.
 
 O índice é detalhado por P0 (subárvore de cada raiz P0; nós sem raiz P0
 válida, como órfãos, ficam em "(sem raiz P0)") e os piores ramos P1 são listados.
@@ -180,19 +280,25 @@ Cada nó recebe uma ação (a primeira aplicável, nesta ordem) e um motivo com 
 | `detalhar` | ramo raso, aresta de gradiente não ok ou informação nula |
 | `renomear` | forma incompatível com o nível |
 | `ok` | nenhum dos anteriores |
+| `novo` | (linhas acrescentadas) P2 de referência ausente ou parcial — ver Dimensão 4 |
 
 ## Saídas (em `--out`)
 
-- `chassi_diagnostico.md` — aviso, índice, notas por dimensão, detalhamento por P0, curva de
-  bits por nível, piores ramos, contagem de ações e lista de problemas.
+- `chassi_diagnostico.md` — aviso, índice, notas por dimensão, detalhamento por P0, seção
+  "Cobertura regulatória" (nota, tabela por regulador, domínio, assuntos ausentes, P2 ausentes
+  com testes de criticidade alta, casamento por P2 com confiança, aviso de referência
+  `proposto` e casamento lexical), curva de bits por nível, piores ramos, contagem de ações e
+  lista de problemas.
 - `chassi_diagnostico.json` — o mesmo em formato estruturado, incluindo todos os nós e arestas.
 - `B1_sugerido.csv` — todas as colunas originais + `acao`, `motivo`, `bits`, `ganho_bits`,
-  `forma_detectada`, `forma_esperada`, `dica_nivel` (gabarito textual do nível).
+  `forma_detectada`, `forma_esperada`, `dica_nivel` (gabarito textual do nível) +
+  `observacao`, `pai_sugerido`, `base_normativa`, `n_testes`, `n_alta`, `confianca`,
+  `chassi_ref_id`. Depois dos nós do B1 vêm as linhas `acao=novo` (lacunas de cobertura).
 - `B1_sugerido.xlsx` — idem, se `openpyxl` estiver instalado.
 
 O resultado é determinístico: a mesma entrada produz as mesmas saídas.
 
-## Limitações conhecidas (fase 1)
+## Limitações conhecidas
 
 - As regras de forma são heurísticas lexicais: não há análise morfológica, e uma
   palavra terminada em `-ar` fora da lista de exceções será lida como verbo.
@@ -200,3 +306,31 @@ O resultado é determinístico: a mesma entrada produz as mesmas saídas.
 - Um B1 com nomes longos e descrições vazias pode ter arestas "ok" (os nomes crescem de
   nível em nível) e ainda assim ser fraco: por isso o sinal de informação nula é reportado
   à parte.
+- **Cobertura é casamento lexical**, não semântico: um nó com nome parecido "cobre" um P2 de
+  referência mesmo que o processo seja outro; um processo existente descrito com outro
+  vocabulário (ou sem descrição) aparece como ausente. B1 com descrições vazias tende a
+  subestimar a cobertura. Os limiares (0,20 / 0,12) foram calibrados nos dois exemplos do
+  repositório, não em B1 reais.
+- O **domínio pela via árvore** depende do texto agregado da árvore inteira: uma árvore de
+  referência longa (muitos títulos de testes) dilui o vetor e pode ficar abaixo de outra árvore
+  menor. No Banco Modelo, o P0 "Tecnologia" casa primeiro com "Terceiros e infraestrutura" (por
+  causa de "Infraestrutura e nuvem") e aceita "Tecnologia e segurança da informação" pela
+  árvore só por pouco (0,117 contra o mínimo de 0,116). A via P1 compensa isso: `P.TEC.SI`
+  casa com `CH.TEC.SEG` com 0,397.
+- **Limiar da via P1 = 0,25, não 0,20.** Com 0,20, termos genéricos abriam domínios espúrios
+  no Banco Modelo: CH.RIS para P.CRE (0,201) e P.OPE (0,226), CH.AUD para P.CIN (0,205) e
+  CH.OPE para P.TES (0,204). Com isso, CH.RIS.OPE.CAP passava a parcial com o P0 "Operações"
+  e CH.AUD.INT.PLA com "Controles internos". Com 0,25 sobram só casamentos plausíveis (o menor
+  é CH.OUV para P.CIN, 0,254), mas o corte foi calibrado em um único exemplo.
+- O **chassi de referência e o vínculo teste → P2 estão `proposto`**: a nota de cobertura
+  herda a qualidade desse mapeamento, ainda não validado.
+- **Pai sugerido.** Abaixo do P0, o pai exige sim ≥ 0,12. Sem esse corte, o pai mais similar
+  tendia a ser um nó profundo sem relação com o assunto (no sintético, administração de fundos
+  ia para `P.CNF.PLD.LIS.PEP`, P4, com o novo nó em P5). O recuo para o P0 exige
+  evidência P1 do domínio, porque o domínio só pela árvore pode ser fraco. No sintético,
+  `CH.MCA` entra no domínio de `P.CNF` ("Conformidade e PLD-FT") só pela árvore. Sem essa
+  exigência, as lacunas de administração de fundos ficavam sob `P.CNF` com `sim_pai` = 0;
+  agora sugerem `novo P0: Mercado de capitais e administracao de recursos`. O domínio só pela
+  árvore continua valendo para o **casamento** dos P2 (status coberto, parcial ou ausente). O pai é sempre um ponto de partida para revisão humana.
+- Cobertura mede se o **assunto** tem um processo correspondente no B1, não se o requisito é
+  cumprido; para isso, use o gap regulatório.

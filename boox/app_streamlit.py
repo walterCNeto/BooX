@@ -36,6 +36,10 @@ from boox import _campos as campos_mod
 from boox import chassi as chassi_mod
 
 DEMO_PASTA = str(ROOT / "examples" / "banco_modelo_sa")
+DEMOS_CHASSI = {
+    "Banco Modelo": str(ROOT / "examples" / "banco_modelo_sa" / "B1_processos.csv"),
+    "Chassi sintético P0-P4": str(ROOT / "examples" / "chassi_exemplo" / "B1_processos.csv"),
+}
 CANONICO = str(ROOT / "canonico")
 
 CSVS_OBRIGATORIOS_MIN = {
@@ -176,6 +180,28 @@ with st.sidebar:
             st.info("Arraste os CSVs acima para começar. Enquanto isso, a Demo continua carregada.")
             pasta = DEMO_PASTA
             status_msg = ("source-demo", "Demo (upload vazio)")
+
+    st.markdown("---")
+    st.markdown("### Perfil regulatório")
+    st.caption("Usado pelas abas Gap Regulatório e Chassi para filtrar os testes canônicos aplicáveis.")
+    tipos = campos_mod.ENUM.get("tipo_instituicao", ["corretora", "banco_multiplo"])
+    default_idx = tipos.index("corretora") if "corretora" in tipos else 0
+    tipo = st.selectbox("Tipo de instituição", tipos, index=default_idx)
+    _ativs = campos_mod.ENUM["atividade"]
+    atividades = st.multiselect(
+        "Atividades exercidas", _ativs, default=_ativs,
+        help="Padrão = todas. Restringir reduz os requisitos CVM aplicáveis, "
+             "que dependem da atividade exercida (ex.: custódia, escrituração).",
+    )
+    tipos_fundo = []
+    if tipo in ("gestor_recursos", "administrador_fiduciario", "banco_multiplo", "dtvm", "distribuidora"):
+        tipos_fundo = st.multiselect(
+            "Tipos de fundo administrados", campos_mod.ENUM["tipo_fundo"], default=[],
+            help="Vazio = todos. Selecione só os tipos de fundo que a instituição administra ou gere.",
+        )
+    _todas_ativs = set(atividades) == set(_ativs)
+    filtro_ativs = None if _todas_ativs else atividades
+    filtro_tfs = tipos_fundo or None
 
     st.markdown("---")
     st.markdown("### Templates para preencher")
@@ -375,21 +401,8 @@ with tab_mapa:
 with tab_gap:
     col_tipo, col_info = st.columns([1, 3])
     with col_tipo:
-        tipos = campos_mod.ENUM.get("tipo_instituicao", ["corretora", "banco_multiplo"])
-        default_idx = tipos.index("corretora") if "corretora" in tipos else 0
-        tipo = st.selectbox("Tipo de instituição", tipos, index=default_idx)
-        _ativs = campos_mod.ENUM["atividade"]
-        atividades = st.multiselect(
-            "Atividades exercidas", _ativs, default=_ativs,
-            help="Padrão = todas. Restringir reduz os requisitos CVM aplicáveis, "
-                 "que dependem da atividade exercida (ex.: custódia, escrituração).",
-        )
-        tipos_fundo = []
-        if tipo in ("gestor_recursos", "administrador_fiduciario", "banco_multiplo", "dtvm", "distribuidora"):
-            tipos_fundo = st.multiselect(
-                "Tipos de fundo administrados", campos_mod.ENUM["tipo_fundo"], default=[],
-                help="Vazio = todos. Selecione só os tipos de fundo que a instituição administra ou gere.",
-            )
+        st.markdown(f"Tipo de instituição: **{tipo}**")
+        st.caption("Tipo, atividades e tipos de fundo ficam na barra lateral (Perfil regulatório).")
         if tipo in ("seguradora", "previdencia", "capitalizacao"):
             st.warning(
                 "Cobertura SUSEP parcial: apenas CNSP 416 (controles internos, gestão de riscos "
@@ -411,10 +424,9 @@ with tab_gap:
             "Testes BSM PQO 2025 Cap 1 estão **ativos e rastreados**; seeds ainda estão como proposto."
         )
 
-    _todas = set(atividades) == set(campos_mod.ENUM["atividade"])
     rel = analisar_gap(pasta, tipo_instituicao=tipo,
-                       atividades=None if _todas else atividades,
-                       tipos_fundo=tipos_fundo or None)
+                       atividades=filtro_ativs,
+                       tipos_fundo=filtro_tfs)
     rel["segmento"] = segmento
     if rel.get("erro"):
         st.error(rel["erro"])
@@ -579,24 +591,53 @@ with tab_suf:
 # ===========================================================================
 with tab_chassi:
     import pandas as pd
-    b1_path = os.path.join(pasta, "B1_processos.csv")
-    if not os.path.exists(b1_path):
-        st.info("B1_processos.csv não foi carregado; usando o B1 da Demo.")
-        b1_path = os.path.join(DEMO_PASTA, "B1_processos.csv")
-
     st.caption(
-        "Diagnóstico de chassi (fase 1): avalia a hierarquia de processos P0–P4 do B1 em "
-        "estrutura, gradiente de informação e forma do texto. **Tudo é sugestão** — as ações "
+        "Diagnóstico de chassi: avalia a hierarquia de processos P0–P4 do B1 em cinco dimensões — "
+        "**estrutura** (integridade da árvore), **profundidade** (as folhas chegam ao nível alvo), "
+        "**gradiente** (cada nível acrescenta informação), **forma** (o texto tem a forma esperada "
+        "para o nível) e **cobertura regulatória** (os testes canônicos aplicáveis caem em "
+        "subprocessos do chassi de referência que existem no B1). **Tudo é sugestão** — as ações "
         "exigem aprovação humana, e o índice mede a qualidade da descrição e a coerência da "
         "hierarquia, não a existência ou a eficácia dos processos."
     )
+    up_b1 = st.file_uploader(
+        "CSV de processos (B1) — qualquer nome de arquivo", type=["csv"], accept_multiple_files=False,
+        key="chassi_b1_upload",
+        help="Separador ';', UTF-8, colunas id, nome, nivel, parent_id, descricao (ver docs/chassi.md). "
+             "O arquivo fica só nesta sessão.",
+    )
+    b1_path = None
+    usando_demo = False
+    if up_b1 is not None:
+        if "_tmpdir_chassi" not in st.session_state:
+            st.session_state["_tmpdir_chassi"] = tempfile.mkdtemp(prefix="boox_chassi_")
+        b1_path = os.path.join(st.session_state["_tmpdir_chassi"], "B1_processos.csv")
+        with open(b1_path, "wb") as out:
+            out.write(up_b1.getbuffer())
+        st.success(f"Analisando o arquivo enviado: {up_b1.name}")
+    elif not modo.startswith("Demo") and os.path.exists(os.path.join(pasta, "B1_processos.csv")):
+        b1_path = os.path.join(pasta, "B1_processos.csv")
+        st.success("Analisando o B1_processos.csv carregado na barra lateral.")
+    else:
+        usando_demo = True
+        demo_sel = st.radio("Dados de demonstração", list(DEMOS_CHASSI), horizontal=True,
+                            key="chassi_demo")
+        b1_path = DEMOS_CHASSI[demo_sel]
+        st.warning(
+            f"**Você está vendo dados de demonstração ({demo_sel}), fictícios.** "
+            "Envie o seu CSV de processos acima para diagnosticar o seu chassi."
+        )
+
     cc1, cc2 = st.columns(2)
     nivel_alvo = cc1.number_input("Nível alvo das folhas", min_value=1, max_value=6, value=4, step=1)
     usar_corpus = cc2.checkbox("Usar testes canônicos no corpus de informação", value=True)
+    st.caption(f"Cobertura regulatória calculada para **{tipo}** (perfil da barra lateral).")
 
     try:
         rel_ch = chassi_mod.analisar_chassi(b1_path, nivel_alvo=int(nivel_alvo),
-                                            usar_corpus_canonico=usar_corpus)
+                                            usar_corpus_canonico=usar_corpus,
+                                            tipo_instituicao=tipo, atividades=filtro_ativs,
+                                            tipos_fundo=filtro_tfs)
     except Exception as e:
         st.error(f"Não consegui analisar o B1: {e}")
         rel_ch = None
@@ -605,14 +646,53 @@ with tab_chassi:
         def _f3(x):
             return "n/a" if x is None else f"{x:.3f}".replace(".", ",")
         pesos = chassi_mod.PESOS
-        c0, c1, c2, c3, c4 = st.columns(5)
-        for col, lab, val in ((c0, "Índice do chassi", rel_ch["indice"]),
-                              (c1, f"Estrutura · {pesos['estrutura']:.2f}", rel_ch["score_estrutura"]),
-                              (c2, f"Profundidade · {pesos['profundidade']:.2f}", rel_ch["score_profundidade"]),
-                              (c3, f"Gradiente · {pesos['gradiente']:.2f}", rel_ch["score_gradiente"]),
-                              (c4, f"Forma · {pesos['forma']:.2f}", rel_ch["score_forma"])):
+        cols_m = st.columns(6)
+        for col, lab, val in ((cols_m[0], "Índice do chassi", rel_ch["indice"]),
+                              (cols_m[1], f"Estrutura · {pesos['estrutura']:.2f}", rel_ch["score_estrutura"]),
+                              (cols_m[2], f"Profundidade · {pesos['profundidade']:.2f}", rel_ch["score_profundidade"]),
+                              (cols_m[3], f"Gradiente · {pesos['gradiente']:.2f}", rel_ch["score_gradiente"]),
+                              (cols_m[4], f"Forma · {pesos['forma']:.2f}", rel_ch["score_forma"]),
+                              (cols_m[5], f"Cobertura · {pesos['cobertura']:.2f}", rel_ch["score_cobertura"])):
             col.markdown(f'<div class="metric-tile"><p class="lab">{lab}</p><p class="val">{_f3(val)}</p></div>',
                          unsafe_allow_html=True)
+        st.caption(
+            "Índice = 0,25·estrutura + 0,10·profundidade + 0,25·gradiente + 0,15·forma + "
+            "0,25·cobertura. Dimensões n/a saem do índice e o peso é redistribuído."
+        )
+
+        cob = rel_ch.get("cobertura")
+        st.markdown("### Cobertura regulatória")
+        if cob is None:
+            st.info("Chassi de referência não encontrado no canônico: cobertura n/a.")
+        else:
+            st.warning(
+                "O chassi de referência está **proposto** até validação, e o casamento com o B1 é "
+                "**lexical** (TF-IDF sobre termos): nomes parecidos podem casar processos diferentes, "
+                "e processos descritos com outro vocabulário podem aparecer como ausentes."
+            )
+            cs, ts_ = cob["contagem_status"], cob["testes_por_status"]
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Testes aplicáveis", cob["testes_aplicaveis"])
+            k2.metric("P2 cobertos", cs["coberto"], help=f"{ts_['coberto']} testes")
+            k3.metric("P2 parciais", cs["parcial"], help=f"{ts_['parcial']} testes")
+            k4.metric("P2 ausentes", cs["ausente"], help=f"{ts_['ausente']} testes")
+            st.markdown("**Por regulador**")
+            st.dataframe(pd.DataFrame(cob["por_regulador"]), use_container_width=True, hide_index=True)
+            if cob["assuntos_ausentes"]:
+                st.markdown("**Assuntos ausentes** (P1 de referência com todos os P2 ausentes): "
+                            + ", ".join(f"{x['nome']} ({x['n_testes']} testes)" for x in cob["assuntos_ausentes"]))
+            st.markdown("**Lacunas** — novos nós sugeridos (P2 de referência ausentes ou parciais)")
+            if cob["lacunas"]:
+                st.dataframe(pd.DataFrame([{
+                    "P2 de referência": x["chassi_ref_id"], "status": x["status_ref"], "nome": x["nome"],
+                    "pai sugerido": x["pai_sugerido"], "nível": x["nivel"], "testes": x["n_testes"],
+                    "alta": x["n_alta"], "confiança": x["confianca"], "base normativa": x["base_normativa"],
+                } for x in cob["lacunas"]]), use_container_width=True, hide_index=True)
+            else:
+                st.success("Nenhuma lacuna: todos os P2 de referência com teste aplicável estão cobertos.")
+            with st.expander("Casamento por P2 de referência"):
+                st.dataframe(pd.DataFrame([{k: v for k, v in p.items() if k not in ("reguladores", "base_normativa", "descricao")}
+                                           for p in cob["p2"]]), use_container_width=True, hide_index=True)
 
         st.markdown("### Curva de bits por nível")
         curva = pd.DataFrame(rel_ch["curva_bits"])

@@ -116,22 +116,27 @@ boox run examples/banco_modelo_sa/ --output output/
 ## Diagnóstico de chassi (B1)
 
 Antes de confiar no 20-box, vale checar o "chassi": a hierarquia de processos
-P0–P4 do B1. O `boox-chassi` dá uma nota de 0 a 1 em quatro dimensões:
+P0–P4 do B1. O `boox-chassi` dá uma nota de 0 a 1 em cinco dimensões:
 
-- **Estrutura** (peso 0,30): órfãos, ciclos, saltos de nível, filhos únicos, nomes repetidos.
+- **Estrutura** (peso 0,25): órfãos, ciclos, saltos de nível, filhos únicos, nomes repetidos.
 - **Profundidade** (0,10): as folhas chegam ao nível alvo (P4)?
-- **Gradiente de informação** (0,35): cada nível acrescenta termos novos (medidos em bits) ao
+- **Gradiente de informação** (0,25): cada nível acrescenta termos novos (medidos em bits) ao
   anterior, e as descrições dizem mais que o nome?
-- **Forma do texto** (0,25): o nome tem a forma esperada para o nível (substantivo no P0,
+- **Forma do texto** (0,15): o nome tem a forma esperada para o nível (substantivo no P0,
   verbo no infinitivo com detalhe operacional no P4)? Sinaliza sistemas, áreas e
   políticas cadastrados como processo.
+- **Cobertura regulatória** (0,25): que fração dos testes canônicos aplicáveis ao tipo de
+  instituição cai em subprocessos do **chassi de referência** (`canonico/B_CHASSI_referencia.csv`)
+  que têm correspondente no B1? O casamento é lexical (TF-IDF) e a referência está `proposto`.
 
 ```bash
 boox-chassi examples/chassi_exemplo --out output/chassi
+boox-chassi examples/banco_modelo_sa --tipo banco_multiplo --out output/chassi_bm
 ```
 
 Gera `chassi_diagnostico.md`, `.json` e um `B1_sugerido.csv` (e `.xlsx`, com openpyxl)
-com uma ação sugerida por nó. São sugestões: exigem aprovação humana, e o índice mede a
+com uma ação sugerida por nó e, para cada subprocesso de referência ausente ou parcial,
+uma linha `acao=novo` com o pai sugerido e a base normativa. São sugestões: exigem aprovação humana, e o índice mede a
 qualidade da descrição, não a existência ou a eficácia dos processos. Também disponível
 na aba "Chassi" do app. Especificação e fórmulas em [`docs/chassi.md`](docs/chassi.md).
 
@@ -210,7 +215,7 @@ pip install ".[templates]"
 # Uso
 boox examples/banco_modelo_sa --out output
 boox-gap examples/banco_modelo_sa --tipo corretora --out output/gap.md
-boox-chassi examples/banco_modelo_sa --out output/chassi
+boox-chassi examples/banco_modelo_sa --tipo banco_multiplo --out output/chassi
 ```
 
 ### Modo corporativo (dentro de banco)

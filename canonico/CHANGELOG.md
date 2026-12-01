@@ -6,6 +6,12 @@ Versionamento semantico do vocabulario canonico.
 - **MINOR** (x.Y.0): adicao de novos IDs (aditivo, nao quebra de-paras).
 - **MAJOR** (X.0.0): deprecacao de IDs em uso ou mudanca incompativel.
 
+## 1.12.0 - MINOR
+- Novo `B_CHASSI_referencia.csv`: chassi de referencia com 147 nos de processo (14 P0, 44 P1, 89 P2), todos `proposto`, com descricao, termos-chave e areas canonicas (`area_ids`).
+- Novo `B_CHASSI_vinculo_teste.csv`: cada um dos 510 testes canonicos vinculado a exatamente um P2 do chassi de referencia (`proposto`).
+- `validar.py` passa a checar o chassi (ids unicos, pai existente, nivel = nivel do pai + 1, `area_ids` existentes em `B_ORG_areas`/`B_ORG_dominios`) e o vinculo (todo teste em exatamente um P2; todo `chassi_id` existente e de nivel 2).
+- Aditivo: nenhum ID existente foi alterado. Usado pela dimensao Cobertura regulatoria do diagnostico de chassi (pacote 0.4.0).
+
 ## 1.11.8 - PATCH
 - Promovidos a `ativo` 36 testes revisados pelo responsavel: Res. CVM 30, Res. CVM 161 e Regras e Procedimentos de Suitability da ANBIMA (Nº 01/2019, alteradas pelas Nº 06/21), todos de criticidade alta.
 - Os demais testes dessas normas seguem `proposto`; os testes de exemplo TST.SEED.* (sem artigo citado) tambem.

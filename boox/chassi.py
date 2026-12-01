@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Diagnostico de chassi — fase 1.
+"""Diagnostico de chassi.
 
 Avalia a qualidade da hierarquia de processos (B1, niveis P0 a P4) de uma
-instituicao em tres dimensoes:
+instituicao em cinco dimensoes:
 
   1. Estrutura   — integridade da arvore (orfaos, ciclos, saltos de nivel,
                    filhos unicos, excesso de filhos, nomes repetidos).
@@ -13,6 +13,10 @@ instituicao em tres dimensoes:
   3. Forma       — o nome de cada no tem a forma textual esperada para o
                    seu nivel (substantivo, acao nominal, verbo no infinitivo,
                    detalhe operacional).
+  4. Cobertura   — fase 3 (boox/chassi_cobertura.py): fracao dos testes
+                   canonicos aplicaveis que caem em subprocessos (P2) do
+                   chassi de referencia com no correspondente no B1
+                   (casamento lexical TF-IDF).
 
 Tudo o que sai daqui e SUGESTAO: as acoes exigem aprovacao humana, e o indice
 mede a qualidade da descricao e a coerencia da hierarquia — nao a existencia
@@ -22,6 +26,7 @@ Roda apenas com a biblioteca padrao. openpyxl e opcional (gera o .xlsx).
 
 Uso:
     boox-chassi <pasta_ou_B1.csv> --out <dir> [--nivel-alvo N] [--sem-corpus]
+                [--tipo <tipo>] [--atividades "a|b"] [--tipos-fundo "a|b"]
     python -m boox.chassi <pasta_ou_B1.csv> --out <dir>
 """
 import argparse
@@ -38,12 +43,13 @@ from collections import Counter, defaultdict
 # ---------------------------------------------------------------------------
 # Constantes do indice
 # ---------------------------------------------------------------------------
-PESO_ESTRUTURA = 0.30
+PESO_ESTRUTURA = 0.25
 PESO_PROFUNDIDADE = 0.10
-PESO_GRADIENTE = 0.35
-PESO_FORMA = 0.25
+PESO_GRADIENTE = 0.25
+PESO_FORMA = 0.15
+PESO_COBERTURA = 0.25
 PESOS = {"estrutura": PESO_ESTRUTURA, "profundidade": PESO_PROFUNDIDADE,
-         "gradiente": PESO_GRADIENTE, "forma": PESO_FORMA}
+         "gradiente": PESO_GRADIENTE, "forma": PESO_FORMA, "cobertura": PESO_COBERTURA}
 
 MAX_FILHOS = 12            # acima disso, sugerir quebrar o no
 LIMIAR_GRADIENTE_FRACO = 0.60   # score_gradiente abaixo disso = gradiente fraco
@@ -283,7 +289,10 @@ def _textos_canonicos(pasta_b1):
 # ---------------------------------------------------------------------------
 # Analise
 # ---------------------------------------------------------------------------
-def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
+def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True,
+                    tipo_instituicao=None, atividades=None, tipos_fundo=None):
+    """tipo_instituicao/atividades/tipos_fundo filtram os testes aplicaveis da
+    dimensao de cobertura (None = sem filtro; sem tipo = todos os testes)."""
     arq = _resolver_b1(caminho_b1)
     colunas, linhas = ler_b1(arq)
     total = len(linhas)
@@ -472,7 +481,7 @@ def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
         })
 
     # ---- scores -------------------------------------------------------------
-    def scores(conj):
+    def scores(conj, cobertura=None):
         conj = sorted(conj)
         n = len(conj)
         if not n:
@@ -486,12 +495,23 @@ def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
         notas["gradiente"] = (0.5 * sum(ars) / len(ars)
                               + 0.5 * (1 - sum(1 for i in conj if info_nula[i]) / n)) if ars else None
         notas["forma"] = sum(1 for i in conj if formas[i]["compativel"]) / n
+        if cobertura is not None:
+            notas["cobertura"] = cobertura
         return {"nos": n, "arestas": len(ars), "folhas": len(folhas),
                 **{k: _r(v) for k, v in notas.items()}, "indice": _r(indice_ponderado(notas))}
 
-    geral = scores(range(total)) or {"nos": 0, "arestas": 0, "folhas": 0, "estrutura": None,
+    # ---- dimensao 4: cobertura regulatoria (fase 3) --------------------------
+    from boox.chassi_cobertura import analisar_cobertura
+    from boox.gap_regulatorio import _canonico_dir
+    cobertura = analisar_cobertura(linhas, niveis, _canonico_dir(os.path.dirname(os.path.abspath(arq))),
+                                   tipo_instituicao=tipo_instituicao, atividades=atividades,
+                                   tipos_fundo=tipos_fundo, nivel_alvo=nivel_alvo)
+    score_cob = cobertura.pop("_score_bruto") if cobertura else None
+
+    geral = scores(range(total), cobertura=score_cob) or {"nos": 0, "arestas": 0, "folhas": 0, "estrutura": None,
                                      "profundidade": None, "gradiente": None, "forma": None,
                                      "indice": None}
+    geral["cobertura"] = _r(score_cob)
 
     def raiz(i):
         anc = ancestrais(i)
@@ -554,6 +574,8 @@ def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
         "score_profundidade": geral["profundidade"],
         "score_gradiente": geral["gradiente"],
         "score_forma": geral["forma"],
+        "score_cobertura": geral["cobertura"],
+        "cobertura": cobertura,
         "por_p0": por_p0,
         "piores_ramos": ramos[:N_PIORES_RAMOS],
         "curva_bits": curva,
@@ -584,7 +606,7 @@ AVISO = ("> **Aviso.** Este diagnostico e uma SUGESTAO automatizada. Toda acao l
 def render_md(rel):
     L = []
     a = L.append
-    a("# Diagnostico de chassi (B1) — fase 1")
+    a("# Diagnostico de chassi (B1)")
     a("")
     a(AVISO)
     a("")
@@ -606,9 +628,13 @@ def render_md(rel):
     a(f"| Profundidade | {_fmt(rel['score_profundidade'])} | {_fmt(p['profundidade'], 2)} |")
     a(f"| Gradiente de informacao | {_fmt(rel['score_gradiente'])} | {_fmt(p['gradiente'], 2)} |")
     a(f"| Forma do texto por nivel | {_fmt(rel['score_forma'])} | {_fmt(p['forma'], 2)} |")
+    a(f"| Cobertura regulatoria | {_fmt(rel['score_cobertura'])} | {_fmt(p['cobertura'], 2)} |")
     a("")
     a("Dimensoes n/a (sem objeto de medida) saem do indice e seu peso e redistribuido "
       "proporcionalmente entre as demais.")
+    a("")
+    a("O detalhamento por P0 e por ramo usa as quatro primeiras dimensoes (a cobertura e "
+      "medida sobre a instituicao inteira).")
     a("")
     a("### Detalhamento por P0")
     a("")
@@ -618,6 +644,8 @@ def render_md(rel):
         a(f"| {x['p0']} | {x['nome']} | {x['nos']} | {_fmt(x['estrutura'])} | {_fmt(x['profundidade'])} | {_fmt(x['gradiente'])} | "
           f"{_fmt(x['forma'])} | {_fmt(x['indice'])} |")
     a("")
+    from boox.chassi_cobertura import render_md_cobertura
+    L.extend(render_md_cobertura(rel["cobertura"]))
     a("## Curva de bits por nivel")
     a("")
     a("| Nivel | Nos | Media de bits | Mediana de bits |")
@@ -700,22 +728,45 @@ def render_md(rel):
         a("_Todos os nomes tem a forma esperada para o nivel._")
     a("")
     a("---")
-    a("_Gerado pelo diagnostico de chassi do BooX (fase 1). Formulas em docs/chassi.md._")
+    a("_Gerado pelo diagnostico de chassi do BooX. Formulas em docs/chassi.md._")
     return "\n".join(L) + "\n"
 
 
 COLUNAS_SUGESTAO = ["acao", "motivo", "bits", "ganho_bits", "forma_detectada", "forma_esperada", "dica_nivel"]
+COLUNAS_COBERTURA = ["observacao", "pai_sugerido", "base_normativa", "n_testes", "n_alta",
+                     "confianca", "chassi_ref_id"]
 
 
 def linhas_sugeridas(rel):
-    cols = [c for c in rel["colunas_originais"] if c not in COLUNAS_SUGESTAO] + COLUNAS_SUGESTAO
+    """Linhas do B1 com a acao sugerida + (fase 3) linhas acao=novo para os P2 de
+    referencia ausentes ou parciais."""
+    base = [c for c in rel["colunas_originais"] if c not in COLUNAS_SUGESTAO + COLUNAS_COBERTURA]
+    for c in ("id", "nome", "nivel", "parent_id", "descricao"):
+        if c not in base:
+            base.append(c)
+    cols = base + COLUNAS_SUGESTAO + COLUNAS_COBERTURA
+    cob = rel.get("cobertura")
+    sem_corr = set(cob["sem_correspondencia"]) if cob else set()
+    from boox.chassi_cobertura import OBS_SEM_CORRESPONDENCIA
     out = []
     for n, r in zip(rel["nos"], rel["_linhas"]):
-        linha = {c: r.get(c, "") for c in rel["colunas_originais"]}
+        linha = {c: r.get(c, "") for c in cols}
         linha.update({"acao": n["acao"], "motivo": n["motivo"],
                       "bits": f"{n['bits']:.3f}", "ganho_bits": f"{n['ganho_bits']:.3f}",
                       "forma_detectada": n["forma_detectada"], "forma_esperada": n["forma_esperada"],
-                      "dica_nivel": n["dica_nivel"]})
+                      "dica_nivel": n["dica_nivel"],
+                      "observacao": OBS_SEM_CORRESPONDENCIA if n["id"] in sem_corr else ""})
+        out.append(linha)
+    for s in (cob["lacunas"] if cob else []):
+        linha = {c: "" for c in cols}
+        linha.update({"nome": s["nome"], "descricao": s["descricao"], "parent_id": s["parent_id"],
+                      "nivel": "" if s["nivel"] is None else str(s["nivel"]),
+                      "acao": "novo",
+                      "motivo": f"P2 de referencia {s['status_ref']} (sim {s['sim']:.3f})",
+                      "dica_nivel": DICA_NIVEL.get(min(s["nivel"], 4), "") if s["nivel"] is not None else "",
+                      "pai_sugerido": s["pai_sugerido"], "base_normativa": s["base_normativa"],
+                      "n_testes": str(s["n_testes"]), "n_alta": str(s["n_alta"]),
+                      "confianca": s["confianca"], "chassi_ref_id": s["chassi_ref_id"]})
         out.append(linha)
     return cols, out
 
@@ -785,10 +836,18 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="pasta de saida")
     ap.add_argument("--nivel-alvo", type=int, default=4, help="nivel minimo esperado das folhas (padrao: 4)")
     ap.add_argument("--sem-corpus", action="store_true", help="nao usar os testes canonicos no corpus de informacao")
+    ap.add_argument("--tipo", default=None, help="tipo de instituicao (filtra os testes da cobertura; padrao: todos)")
+    ap.add_argument("--atividades", default=None, help='atividades exercidas, separadas por "|" (padrao: todas)')
+    ap.add_argument("--tipos-fundo", default=None, help='tipos de fundo, separados por "|" (padrao: todos)')
     args = ap.parse_args(argv)
+
+    def _lista(v):
+        return None if v is None else [x for x in v.split("|") if x]
     try:
         rel = analisar_chassi(args.entrada, nivel_alvo=args.nivel_alvo,
-                              usar_corpus_canonico=not args.sem_corpus)
+                              usar_corpus_canonico=not args.sem_corpus,
+                              tipo_instituicao=args.tipo, atividades=_lista(args.atividades),
+                              tipos_fundo=_lista(args.tipos_fundo))
     except FileNotFoundError as e:
         print(f"ERRO: arquivo nao encontrado: {e}", file=sys.stderr)
         return 1
@@ -799,7 +858,13 @@ def main(argv=None):
         return "n/a" if x is None else f"{x:.3f}"
     print(f"  Indice de qualidade do chassi: {f3(rel['indice'])}")
     print(f"    Estrutura: {f3(rel['score_estrutura'])}  Profundidade: {f3(rel['score_profundidade'])}  "
-          f"Gradiente: {f3(rel['score_gradiente'])}  Forma: {f3(rel['score_forma'])}")
+          f"Gradiente: {f3(rel['score_gradiente'])}  Forma: {f3(rel['score_forma'])}  "
+          f"Cobertura: {f3(rel['score_cobertura'])}")
+    cob = rel["cobertura"]
+    if cob:
+        cs = cob["contagem_status"]
+        print(f"  Cobertura regulatoria: {cob['testes_aplicaveis']} testes aplicaveis | P2 cobertos {cs['coberto']}, "
+              f"parciais {cs['parcial']}, ausentes {cs['ausente']} | lacunas {len(cob['lacunas'])}")
     for x in rel["por_p0"]:
         print(f"    {x['p0']:<16} indice {f3(x['indice'])}")
     print("  Acoes: " + ", ".join(f"{k}={v}" for k, v in rel["contagem_acoes"].items()))
