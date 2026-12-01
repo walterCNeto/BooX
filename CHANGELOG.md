@@ -23,6 +23,16 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/).
 #### Mudado
 - Versão do pacote para 0.3.0. O canônico não foi alterado.
 
+#### Calibragem do diagnóstico de chassi
+- Nova dimensão **Profundidade**: média, sobre as folhas, de `min(nível_folha / nivel_alvo, 1)`.
+- **Estrutura** deixa de contar ramo raso (continua listado, com ação `detalhar`).
+- **Gradiente** passa a `0,5 · arestas_ok/arestas + 0,5 · (1 − fração de nós com informação nula)`;
+  `gradiente_fraco` agora é `score_gradiente < 0,60` ou curva de bits não crescente.
+- Pesos: estrutura 0,30; profundidade 0,10; gradiente 0,35; forma 0,25.
+- Dimensão sem objeto de medida (ex.: P0 isolado sem arestas) vira `n/a` e seu peso é redistribuído
+  proporcionalmente entre as demais, no índice geral, por P0 e por ramo P1.
+- App, `.md`, `.json` e `docs/chassi.md` mostram as quatro notas.
+
 ## 1.11.8 - PATCH
 - Promovidos a `ativo` 36 testes revisados pelo responsavel: Res. CVM 30, Res. CVM 161 e Regras e Procedimentos de Suitability da ANBIMA (Nº 01/2019, alteradas pelas Nº 06/21), todos de criticidade alta.
 - Os demais testes dessas normas seguem `proposto`; os testes de exemplo TST.SEED.* (sem artigo citado) tambem.

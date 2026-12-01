@@ -22,7 +22,7 @@ python -m boox.chassi examples/chassi_exemplo --out output/chassi
 ```python
 from boox.chassi import analisar_chassi
 rel = analisar_chassi("examples/banco_modelo_sa", nivel_alvo=4, usar_corpus_canonico=True)
-rel["indice"], rel["score_estrutura"], rel["score_gradiente"], rel["score_forma"]
+rel["indice"], rel["score_estrutura"], rel["score_profundidade"], rel["score_gradiente"], rel["score_forma"]
 ```
 
 - `nivel_alvo` (padrão 4): nível mínimo esperado das folhas.
@@ -57,13 +57,29 @@ Verificações por nó:
 | `salto_nivel` | nível(filho) ≠ nível(pai) + 1 |
 | `filho_unico` | nó não-folha com um único filho (nível possivelmente redundante) |
 | `excesso_filhos` | mais de 12 filhos (sugere quebrar o nó) |
-| `ramo_raso` | folha com nível < `nivel_alvo` |
+| `ramo_raso` | folha com nível < `nivel_alvo` (listado, com ação `detalhar`, mas fora do score de estrutura) |
 | `nome_igual_pai` | nome idêntico ao do pai (após normalização) |
 | `nome_duplicado_irmaos` | nomes iguais entre irmãos (após normalização) |
 
 ```
-score_estrutura = 1 − nós_com_algum_problema / total_de_nós
+score_estrutura = 1 − nós_com_problema_estrutural / total_de_nós
 ```
+
+Contam como problema estrutural: `orfao`, `ciclo`, `salto_nivel`, `id_duplicado`,
+`nivel_invalido`, `p0_com_pai`, `sem_pai`, `filho_unico`, `excesso_filhos`,
+`nome_igual_pai` e `nome_duplicado_irmaos`. `ramo_raso` é medido pela dimensão
+Profundidade.
+
+## Dimensão 1b — Profundidade
+
+As folhas chegam ao nível alvo?
+
+```
+score_profundidade = média, sobre as folhas, de min(nível_folha / nivel_alvo, 1)
+```
+
+Folha = nó sem filhos e com nível válido. Com `nivel_alvo = 4`, uma folha em P2 vale 0,5
+e uma folha em P4 (ou abaixo) vale 1.
 
 ## Dimensão 2 — Gradiente de informação
 
@@ -79,22 +95,22 @@ Cada nível deve dizer mais do que o anterior.
 - Uma aresta pai → filho está **ok** se `bits(filho) ≥ bits(pai)` **e** `ganho(filho) > 0`.
   Arestas de nós em ciclo, órfãos e ids duplicados não entram.
 
-```
-score_gradiente = arestas_ok / arestas
-```
-
-Se um subconjunto (um P0, um P1) não tem arestas, a nota de gradiente dele é 0
-(não há informação acrescentada a medir).
-
-Também são marcados:
-
 - **Informação nula**: descrição vazia ou igual ao nome (após normalização).
+
+```
+score_gradiente = 0,5 · (arestas_ok / arestas) + 0,5 · (1 − nós_com_informação_nula / total_de_nós)
+```
+
+A segunda parcela impede que um B1 com descrições vazias tire nota alta só porque os
+nomes ficam mais longos de nível em nível. Se um subconjunto (um P0 isolado, por exemplo)
+não tem arestas, a nota de gradiente é **n/a** (ver "Índice").
+
 - **Curva por nível**: média e mediana de bits por nível. Sinaliza quando a média não é
   estritamente crescente de P0 ao maior nível presente, e quando há níveis intermediários ausentes.
 
-O relatório indica **gradiente fraco** (`gradiente_fraco = true`) quando há ao menos um destes
-sinais: `score_gradiente < 0,80`; 50% ou mais dos nós com informação nula; curva não
-crescente; nível ausente na curva; P0 com informação nula.
+**Gradiente fraco** (`gradiente_fraco = true`): `score_gradiente < 0,60` **ou** curva não
+estritamente crescente. Os demais sinais (50% ou mais dos nós com informação nula, P0 com
+informação nula, nível ausente na curva) aparecem como alertas textuais, sem mudar o indicador.
 
 ## Dimensão 3 — Forma do texto por nível (fase 1)
 
@@ -131,11 +147,25 @@ score_forma = nós_com_forma_compatível / total_de_nós
 ## Índice de qualidade do chassi
 
 ```
-indice = 0,40 · score_estrutura + 0,35 · score_gradiente + 0,25 · score_forma
+indice = 0,30 · score_estrutura + 0,10 · score_profundidade + 0,35 · score_gradiente + 0,25 · score_forma
 ```
 
-Os pesos são constantes no topo de `boox/chassi.py` (`PESO_ESTRUTURA`, `PESO_GRADIENTE`,
-`PESO_FORMA`). O índice é detalhado por P0 (subárvore de cada raiz P0; nós sem raiz P0
+Os pesos são constantes no topo de `boox/chassi.py` (`PESO_ESTRUTURA`, `PESO_PROFUNDIDADE`,
+`PESO_GRADIENTE`, `PESO_FORMA`).
+
+**Dimensão n/a.** Quando uma dimensão não tem objeto de medida (gradiente sem arestas,
+profundidade sem folhas), ela é reportada como `n/a` e sai do índice; seu peso é
+redistribuído proporcionalmente entre as demais:
+
+```
+indice = Σ_{d válida} peso_d · nota_d / Σ_{d válida} peso_d
+```
+
+Exemplo: um P0 isolado (sem filhos) não tem arestas; seu índice é
+`(0,30·estrutura + 0,10·profundidade + 0,25·forma) / 0,65`. A regra vale para o índice
+geral, por P0 e por ramo P1.
+
+O índice é detalhado por P0 (subárvore de cada raiz P0; nós sem raiz P0
 válida, como órfãos, ficam em "(sem raiz P0)") e os piores ramos P1 são listados.
 Todos os números são reportados com 3 casas decimais (vírgula decimal no `.md`).
 

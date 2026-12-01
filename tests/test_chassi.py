@@ -59,17 +59,29 @@ class TestDefeitosDoExemplo(unittest.TestCase):
             "P.CRE.COB.PDD.01", "P.CRE.CON.LIB", "P.CRE.CON.APR", "P.CRE.COB.JUD"]))
 
     def test_indice_entre_0_e_1(self):
-        for chave in ("indice", "score_estrutura", "score_gradiente", "score_forma"):
+        for chave in ("indice", "score_estrutura", "score_profundidade", "score_gradiente", "score_forma"):
             self.assertGreaterEqual(self.rel[chave], 0.0, chave)
             self.assertLessEqual(self.rel[chave], 1.0, chave)
         for x in self.rel["por_p0"]:
             self.assertTrue(0.0 <= x["indice"] <= 1.0)
 
+    def test_pesos_somam_1(self):
+        self.assertAlmostEqual(sum(chassi.PESOS.values()), 1.0)
+        self.assertEqual(chassi.PESOS, {"estrutura": 0.30, "profundidade": 0.10,
+                                        "gradiente": 0.35, "forma": 0.25})
+
     def test_indice_e_combinacao_dos_pesos(self):
         r = self.rel
-        esperado = (chassi.PESO_ESTRUTURA * r["score_estrutura"] + chassi.PESO_GRADIENTE * r["score_gradiente"]
+        esperado = (chassi.PESO_ESTRUTURA * r["score_estrutura"]
+                    + chassi.PESO_PROFUNDIDADE * r["score_profundidade"]
+                    + chassi.PESO_GRADIENTE * r["score_gradiente"]
                     + chassi.PESO_FORMA * r["score_forma"])
         self.assertAlmostEqual(r["indice"], esperado, delta=0.002)
+
+    def test_ramo_raso_fora_do_score_estrutura(self):
+        # 4 nos com problema; so 3 contam (ramo raso sai do score de estrutura)
+        self.assertAlmostEqual(self.rel["score_estrutura"], round(1 - 3 / 59, 3), places=3)
+        self.assertLess(self.rel["score_profundidade"], 1.0)
 
     def test_curva_crescente(self):
         self.assertTrue(self.rel["curva_crescente"])
@@ -109,6 +121,48 @@ class TestEstruturaSintetica(unittest.TestCase):
         self.assertIn("nome_duplicado_irmaos", probs["D"])
         self.assertTrue(0.0 <= rel["indice"] <= 1.0)
 
+    def test_nivel_invalido_conta_no_score_estrutura(self):
+        rel = self._rodar([
+            "A;Credito;0;X;;B;Cadeia de credito;;",
+            "B;Concessao de credito;1;X;A;B;Concessao a pessoas fisicas;;",
+            "C;Cobranca de credito;xx;X;A;B;Cobranca de parcelas em atraso;;",
+        ])
+        self.assertIn("nivel_invalido", _no(rel, "C")["problemas_estrutura"])
+        self.assertAlmostEqual(rel["score_estrutura"], round(1 - 1 / 3, 3), places=3)
+
+    def test_profundidade(self):
+        rel = self._rodar([
+            "A;Credito;0;X;;B;Cadeia de credito;;",
+            "B;Concessao de credito;1;X;A;B;Concessao a pessoas fisicas;;",
+            "C;Analise de credito PF;2;X;B;B;Analise da renda e do historico;;",
+            "D;Cobranca de credito;1;X;A;B;Cobranca de parcelas em atraso;;",
+        ])
+        # folhas: C (P2 -> 0,5) e D (P1 -> 0,25)
+        self.assertAlmostEqual(rel["score_profundidade"], 0.375, places=3)
+
+
+class TestRedistribuicaoDePeso(unittest.TestCase):
+    def test_funcao_redistribui_peso_de_dimensao_na(self):
+        notas = {"estrutura": 1.0, "profundidade": 0.5, "gradiente": None, "forma": 0.2}
+        esperado = (0.30 * 1.0 + 0.10 * 0.5 + 0.25 * 0.2) / (0.30 + 0.10 + 0.25)
+        self.assertAlmostEqual(chassi.indice_ponderado(notas), esperado)
+        self.assertIsNone(chassi.indice_ponderado({k: None for k in chassi.PESOS}))
+
+    def test_p0_isolado_tem_gradiente_na_e_peso_redistribuido(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "B1_processos.csv")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("id;nome;nivel;area_responsavel;parent_id;nucleo;descricao;entrada;saida\n")
+                f.write("A;Credito;0;X;;B;Cadeia de credito a clientes;;\n")
+            rel = chassi.analisar_chassi(p, usar_corpus_canonico=False)
+        self.assertIsNone(rel["score_gradiente"])
+        self.assertEqual(rel["por_p0"][0]["gradiente"], None)
+        # estrutura 1, profundidade 0/4 = 0, forma 1 (substantivo sem detalhe)
+        esperado = (0.30 * 1.0 + 0.10 * 0.0 + 0.25 * 1.0) / 0.65
+        self.assertAlmostEqual(rel["indice"], round(esperado, 3), places=3)
+        self.assertAlmostEqual(rel["por_p0"][0]["indice"], round(esperado, 3), places=3)
+        self.assertIn("n/a", chassi.render_md(rel))
+
 
 class TestBancoModelo(unittest.TestCase):
     def test_roda_e_acusa_gradiente_fraco(self):
@@ -116,7 +170,9 @@ class TestBancoModelo(unittest.TestCase):
         self.assertGreater(rel["total_nos"], 0)
         self.assertTrue(0.0 <= rel["indice"] <= 1.0)
         self.assertTrue(rel["gradiente_fraco"])
-        p0 = [n for n in rel["nos"] if n["nivel"] == 0]
+        self.assertLess(rel["score_gradiente"], 0.60)
+        self.assertGreaterEqual(rel["score_estrutura"], 0.90)
+        p0 =[n for n in rel["nos"] if n["nivel"] == 0]
         self.assertTrue(p0)
         self.assertTrue(all(n["informacao_nula"] for n in p0))
         self.assertTrue(any("P0 com informacao nula" in a for a in rel["alertas_gradiente"]))

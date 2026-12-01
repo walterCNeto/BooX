@@ -603,12 +603,14 @@ with tab_chassi:
 
     if rel_ch:
         def _f3(x):
-            return "—" if x is None else f"{x:.3f}".replace(".", ",")
-        c1, c2, c3, c4 = st.columns(4)
-        for col, lab, val in ((c1, "Índice do chassi", rel_ch["indice"]),
-                              (c2, "Estrutura", rel_ch["score_estrutura"]),
-                              (c3, "Gradiente", rel_ch["score_gradiente"]),
-                              (c4, "Forma", rel_ch["score_forma"])):
+            return "n/a" if x is None else f"{x:.3f}".replace(".", ",")
+        pesos = chassi_mod.PESOS
+        c0, c1, c2, c3, c4 = st.columns(5)
+        for col, lab, val in ((c0, "Índice do chassi", rel_ch["indice"]),
+                              (c1, f"Estrutura · {pesos['estrutura']:.2f}", rel_ch["score_estrutura"]),
+                              (c2, f"Profundidade · {pesos['profundidade']:.2f}", rel_ch["score_profundidade"]),
+                              (c3, f"Gradiente · {pesos['gradiente']:.2f}", rel_ch["score_gradiente"]),
+                              (c4, f"Forma · {pesos['forma']:.2f}", rel_ch["score_forma"])):
             col.markdown(f'<div class="metric-tile"><p class="lab">{lab}</p><p class="val">{_f3(val)}</p></div>',
                          unsafe_allow_html=True)
 

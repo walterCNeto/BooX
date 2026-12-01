@@ -116,10 +116,12 @@ boox run examples/banco_modelo_sa/ --output output/
 ## Diagnóstico de chassi (B1)
 
 Antes de confiar no 20-box, vale checar o "chassi": a hierarquia de processos
-P0–P4 do B1. O `boox-chassi` dá uma nota de 0 a 1 em três dimensões:
+P0–P4 do B1. O `boox-chassi` dá uma nota de 0 a 1 em quatro dimensões:
 
-- **Estrutura** (peso 0,40): órfãos, ciclos, saltos de nível, filhos únicos, ramos rasos, nomes repetidos.
-- **Gradiente de informação** (0,35): cada nível acrescenta termos novos (medidos em bits) ao anterior?
+- **Estrutura** (peso 0,30): órfãos, ciclos, saltos de nível, filhos únicos, nomes repetidos.
+- **Profundidade** (0,10): as folhas chegam ao nível alvo (P4)?
+- **Gradiente de informação** (0,35): cada nível acrescenta termos novos (medidos em bits) ao
+  anterior, e as descrições dizem mais que o nome?
 - **Forma do texto** (0,25): o nome tem a forma esperada para o nível (substantivo no P0,
   verbo no infinitivo com detalhe operacional no P4)? Sinaliza sistemas, áreas e
   políticas cadastrados como processo.

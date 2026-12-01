@@ -5,8 +5,8 @@ Avalia a qualidade da hierarquia de processos (B1, niveis P0 a P4) de uma
 instituicao em tres dimensoes:
 
   1. Estrutura   — integridade da arvore (orfaos, ciclos, saltos de nivel,
-                   filhos unicos, excesso de filhos, ramos rasos, nomes
-                   repetidos).
+                   filhos unicos, excesso de filhos, nomes repetidos).
+  1b. Profundidade — as folhas chegam ao nivel alvo? (ramos rasos)
   2. Gradiente   — cada nivel deve acrescentar informacao ao anterior
                    (bits de auto-informacao dos termos, com corpus formado
                    pelo proprio B1 e, opcionalmente, pelos testes canonicos).
@@ -38,13 +38,16 @@ from collections import Counter, defaultdict
 # ---------------------------------------------------------------------------
 # Constantes do indice
 # ---------------------------------------------------------------------------
-PESO_ESTRUTURA = 0.40
+PESO_ESTRUTURA = 0.30
+PESO_PROFUNDIDADE = 0.10
 PESO_GRADIENTE = 0.35
 PESO_FORMA = 0.25
+PESOS = {"estrutura": PESO_ESTRUTURA, "profundidade": PESO_PROFUNDIDADE,
+         "gradiente": PESO_GRADIENTE, "forma": PESO_FORMA}
 
 MAX_FILHOS = 12            # acima disso, sugerir quebrar o no
-LIMIAR_GRADIENTE_FRACO = 0.80   # score_gradiente abaixo disso = gradiente fraco
-LIMIAR_INFO_NULA = 0.50         # fracao de nos com informacao nula a partir da qual o gradiente e fraco
+LIMIAR_GRADIENTE_FRACO = 0.60   # score_gradiente abaixo disso = gradiente fraco
+LIMIAR_INFO_NULA = 0.50         # fracao de nos com informacao nula que gera alerta textual
 N_PIORES_RAMOS = 10
 
 STOPWORDS = frozenset("""
@@ -141,6 +144,12 @@ PRIORIDADE_ACAO = ["revisar_tipo", "revisar_estrutura", "detalhar", "renomear", 
 ACAO_ESTRUTURA = {
     "ramo_raso": "detalhar",
 }
+# Problemas que entram no score de estrutura. "ramo_raso" fica de fora (e medido
+# pela dimensao Profundidade).
+PROBLEMAS_SCORE_ESTRUTURA = frozenset({
+    "orfao", "ciclo", "salto_nivel", "id_duplicado", "nivel_invalido", "p0_com_pai", "sem_pai",
+    "filho_unico", "excesso_filhos", "nome_igual_pai", "nome_duplicado_irmaos",
+})
 
 # ---------------------------------------------------------------------------
 # Texto
@@ -198,11 +207,22 @@ def forma_compativel(nivel, forma, n_termos, detalhe, tem_es):
 
 
 def _fmt(x, casas=3):
-    return "-" if x is None else f"{x:.{casas}f}".replace(".", ",")
+    return "n/a" if x is None else f"{x:.{casas}f}".replace(".", ",")
 
 
 def _r(x):
     return None if x is None else round(x, 3)
+
+
+def indice_ponderado(notas, pesos=None):
+    """Media ponderada das notas; dimensoes n/a (None) saem e seu peso e
+    redistribuido proporcionalmente entre as demais."""
+    pesos = PESOS if pesos is None else pesos
+    validas = {k: v for k, v in notas.items() if v is not None and k in pesos}
+    soma_pesos = sum(pesos[k] for k in validas)
+    if not soma_pesos:
+        return None
+    return sum(pesos[k] * v for k, v in validas.items()) / soma_pesos
 
 
 def _mediana(v):
@@ -457,16 +477,21 @@ def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
         n = len(conj)
         if not n:
             return None
-        s_est = 1 - sum(1 for i in conj if probs[i]) / n
+        notas = {}
+        notas["estrutura"] = 1 - sum(1 for i in conj if PROBLEMAS_SCORE_ESTRUTURA & set(probs[i])) / n
+        folhas = [i for i in conj if not filhos.get(i) and niveis[i] is not None]
+        notas["profundidade"] = (sum(min(niveis[i] / nivel_alvo, 1.0) for i in folhas) / len(folhas)
+                                 if folhas and nivel_alvo > 0 else None)
         ars = [aresta_ok_filho[i] for i in conj if i in aresta_ok_filho]
-        s_gra = (sum(ars) / len(ars)) if ars else 0.0
-        s_for = sum(1 for i in conj if formas[i]["compativel"]) / n
-        indice = PESO_ESTRUTURA * s_est + PESO_GRADIENTE * s_gra + PESO_FORMA * s_for
-        return {"nos": n, "arestas": len(ars), "estrutura": _r(s_est), "gradiente": _r(s_gra),
-                "forma": _r(s_for), "indice": _r(indice)}
+        notas["gradiente"] = (0.5 * sum(ars) / len(ars)
+                              + 0.5 * (1 - sum(1 for i in conj if info_nula[i]) / n)) if ars else None
+        notas["forma"] = sum(1 for i in conj if formas[i]["compativel"]) / n
+        return {"nos": n, "arestas": len(ars), "folhas": len(folhas),
+                **{k: _r(v) for k, v in notas.items()}, "indice": _r(indice_ponderado(notas))}
 
-    geral = scores(range(total)) or {"nos": 0, "arestas": 0, "estrutura": 0.0,
-                                     "gradiente": 0.0, "forma": 0.0, "indice": 0.0}
+    geral = scores(range(total)) or {"nos": 0, "arestas": 0, "folhas": 0, "estrutura": None,
+                                     "profundidade": None, "gradiente": None, "forma": None,
+                                     "indice": None}
 
     def raiz(i):
         anc = ancestrais(i)
@@ -493,8 +518,12 @@ def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
 
     n_info_nula = sum(info_nula)
     frac_info_nula = n_info_nula / total if total else 0.0
+    gradiente_fraco = ((geral["gradiente"] is not None and geral["gradiente"] < LIMIAR_GRADIENTE_FRACO)
+                       or not curva_crescente)
     alertas_gradiente = []
-    if geral["gradiente"] < LIMIAR_GRADIENTE_FRACO:
+    if geral["gradiente"] is None:
+        alertas_gradiente.append("gradiente n/a: nao ha arestas pai-filho para medir")
+    elif geral["gradiente"] < LIMIAR_GRADIENTE_FRACO:
         alertas_gradiente.append(f"score de gradiente abaixo de {_fmt(LIMIAR_GRADIENTE_FRACO)}")
     if frac_info_nula >= LIMIAR_INFO_NULA:
         alertas_gradiente.append(f"{n_info_nula} de {total} nos com informacao nula (descricao vazia ou igual ao nome)")
@@ -514,13 +543,15 @@ def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
         "colunas_originais": colunas,
         "data_referencia": datetime.date.today().isoformat(),
         "nivel_alvo": nivel_alvo,
-        "pesos": {"estrutura": PESO_ESTRUTURA, "gradiente": PESO_GRADIENTE, "forma": PESO_FORMA},
+        "pesos": dict(PESOS),
         "corpus": {"docs": n_docs, "docs_b1": total, "docs_canonico": n_canon,
                    "usar_corpus_canonico": usar_corpus_canonico, "canonico_versao": canon_versao},
         "total_nos": total,
         "total_arestas": len(arestas),
+        "total_folhas": geral["folhas"],
         "indice": geral["indice"],
         "score_estrutura": geral["estrutura"],
+        "score_profundidade": geral["profundidade"],
         "score_gradiente": geral["gradiente"],
         "score_forma": geral["forma"],
         "por_p0": por_p0,
@@ -528,7 +559,7 @@ def analisar_chassi(caminho_b1, nivel_alvo=4, usar_corpus_canonico=True):
         "curva_bits": curva,
         "curva_crescente": curva_crescente,
         "niveis_faltando": niveis_faltando,
-        "gradiente_fraco": bool(alertas_gradiente),
+        "gradiente_fraco": gradiente_fraco,
         "alertas_gradiente": alertas_gradiente,
         "informacao_nula": [n["id"] for n in nos if n["informacao_nula"]],
         "arestas": arestas,
@@ -559,7 +590,8 @@ def render_md(rel):
     a("")
     a(f"- Arquivo: `{os.path.basename(rel['arquivo'])}`")
     a(f"- Data de referencia: {rel['data_referencia']}")
-    a(f"- Nos: {rel['total_nos']} · arestas pai-filho: {rel['total_arestas']} · nivel alvo: P{rel['nivel_alvo']}")
+    a(f"- Nos: {rel['total_nos']} · arestas pai-filho: {rel['total_arestas']} · folhas: {rel['total_folhas']} "
+      f"· nivel alvo: P{rel['nivel_alvo']}")
     c = rel["corpus"]
     canon = (f"{c['docs_canonico']} testes canonicos (v{c['canonico_versao']})"
              if c["usar_corpus_canonico"] and c["docs_canonico"] else "sem corpus canonico")
@@ -571,15 +603,19 @@ def render_md(rel):
     a("| Dimensao | Nota | Peso |")
     a("|---|---:|---:|")
     a(f"| Estrutura | {_fmt(rel['score_estrutura'])} | {_fmt(p['estrutura'], 2)} |")
+    a(f"| Profundidade | {_fmt(rel['score_profundidade'])} | {_fmt(p['profundidade'], 2)} |")
     a(f"| Gradiente de informacao | {_fmt(rel['score_gradiente'])} | {_fmt(p['gradiente'], 2)} |")
     a(f"| Forma do texto por nivel | {_fmt(rel['score_forma'])} | {_fmt(p['forma'], 2)} |")
     a("")
+    a("Dimensoes n/a (sem objeto de medida) saem do indice e seu peso e redistribuido "
+      "proporcionalmente entre as demais.")
+    a("")
     a("### Detalhamento por P0")
     a("")
-    a("| P0 | Nome | Nos | Estrutura | Gradiente | Forma | Indice |")
-    a("|---|---|---:|---:|---:|---:|---:|")
+    a("| P0 | Nome | Nos | Estrutura | Profundidade | Gradiente | Forma | Indice |")
+    a("|---|---|---:|---:|---:|---:|---:|---:|")
     for x in rel["por_p0"]:
-        a(f"| {x['p0']} | {x['nome']} | {x['nos']} | {_fmt(x['estrutura'])} | {_fmt(x['gradiente'])} | "
+        a(f"| {x['p0']} | {x['nome']} | {x['nos']} | {_fmt(x['estrutura'])} | {_fmt(x['profundidade'])} | {_fmt(x['gradiente'])} | "
           f"{_fmt(x['forma'])} | {_fmt(x['indice'])} |")
     a("")
     a("## Curva de bits por nivel")
@@ -590,19 +626,22 @@ def render_md(rel):
         a(f"| P{x['nivel']} | {x['nos']} | {_fmt(x['media_bits'])} | {_fmt(x['mediana_bits'])} |")
     a("")
     a("Curva estritamente crescente: **" + ("sim" if rel["curva_crescente"] else "NAO") + "**.")
+    a("")
+    a("Gradiente fraco (nota < " + _fmt(LIMIAR_GRADIENTE_FRACO, 2) + " ou curva nao crescente): **"
+      + ("sim" if rel["gradiente_fraco"] else "nao") + "**.")
     if rel["alertas_gradiente"]:
         a("")
-        a("Sinais de gradiente fraco:")
+        a("Alertas de gradiente:")
         for x in rel["alertas_gradiente"]:
             a(f"- {x}")
     a("")
     a("## Piores ramos (P1)")
     a("")
     if rel["piores_ramos"]:
-        a("| P1 | Nome | Nos | Estrutura | Gradiente | Forma | Indice |")
-        a("|---|---|---:|---:|---:|---:|---:|")
+        a("| P1 | Nome | Nos | Estrutura | Profundidade | Gradiente | Forma | Indice |")
+        a("|---|---|---:|---:|---:|---:|---:|---:|")
         for x in rel["piores_ramos"]:
-            a(f"| {x['p1']} | {x['nome']} | {x['nos']} | {_fmt(x['estrutura'])} | {_fmt(x['gradiente'])} | "
+            a(f"| {x['p1']} | {x['nome']} | {x['nos']} | {_fmt(x['estrutura'])} | {_fmt(x['profundidade'])} | {_fmt(x['gradiente'])} | "
               f"{_fmt(x['forma'])} | {_fmt(x['indice'])} |")
     else:
         a("_Nenhum P1 encontrado._")
@@ -756,11 +795,13 @@ def main(argv=None):
     arquivos = gravar_saidas(rel, args.out)
     print(f"Diagnostico de chassi gerado em: {args.out}")
     print(f"  Nos: {rel['total_nos']}  |  Arestas: {rel['total_arestas']}")
-    print(f"  Indice de qualidade do chassi: {rel['indice']:.3f}")
-    print(f"    Estrutura: {rel['score_estrutura']:.3f}  Gradiente: {rel['score_gradiente']:.3f}  "
-          f"Forma: {rel['score_forma']:.3f}")
+    def f3(x):
+        return "n/a" if x is None else f"{x:.3f}"
+    print(f"  Indice de qualidade do chassi: {f3(rel['indice'])}")
+    print(f"    Estrutura: {f3(rel['score_estrutura'])}  Profundidade: {f3(rel['score_profundidade'])}  "
+          f"Gradiente: {f3(rel['score_gradiente'])}  Forma: {f3(rel['score_forma'])}")
     for x in rel["por_p0"]:
-        print(f"    {x['p0']:<16} indice {x['indice']:.3f}")
+        print(f"    {x['p0']:<16} indice {f3(x['indice'])}")
     print("  Acoes: " + ", ".join(f"{k}={v}" for k, v in rel["contagem_acoes"].items()))
     print("  Arquivos: " + ", ".join(sorted(arquivos)))
     return 0
