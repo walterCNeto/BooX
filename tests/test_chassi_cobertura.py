@@ -132,9 +132,17 @@ class TestBancoModelo(unittest.TestCase):
     def test_md_tem_secao_e_aviso(self):
         md = chassi.render_md(self.rel)
         self.assertIn("## Cobertura regulatoria", md)
-        self.assertIn("proposto", md)
+        st = set(self.cob["referencia_status"])
+        self.assertIn("ativo" if st <= {"ativo"} else "proposto", md)
         self.assertIn("lexical", md)
         self.assertIn("| Cobertura regulatoria |", md)
+
+
+class TestAvisoStatus(unittest.TestCase):
+    def test_aviso_conforme_status(self):
+        self.assertIn("**ativo**", cc.aviso_cobertura(["ativo"]))
+        self.assertIn("**proposto**", cc.aviso_cobertura(["ativo", "proposto"]))
+        self.assertIn("**proposto**", cc.aviso_cobertura([]))
 
 
 class TestDeterminismoEFiltros(unittest.TestCase):

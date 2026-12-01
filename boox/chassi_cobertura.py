@@ -9,7 +9,8 @@ correspondente no B1.
 Casamento LEXICAL (TF-IDF + cosseno), sem semantica: um no do banco com
 nome parecido "cobre" o P2 de referencia mesmo que o processo seja outro, e
 um processo existente com vocabulario diferente fica "ausente". O chassi de
-referencia esta com status "proposto" ate validacao. Tudo e sugestao.
+referencia traz o status de validacao de cada no (proposto ou ativo), refletido
+no aviso do relatorio. Tudo e sugestao.
 
 Apenas biblioteca padrao.
 """
@@ -58,12 +59,26 @@ SIGLAS = {
 
 OBS_SEM_CORRESPONDENCIA = "sem correspondencia no chassi de referencia"
 
-AVISO_COBERTURA = (
-    "> **Aviso.** O chassi de referencia (canonico/B_CHASSI_referencia.csv) esta com status "
-    "**proposto** ate validacao. O casamento entre o B1 e a referencia e **lexical** (TF-IDF e "
+_AVISO_LEXICAL = (
+    "O casamento entre o B1 e a referencia e **lexical** (TF-IDF e "
     "cosseno sobre termos truncados): nomes parecidos podem casar processos diferentes e "
     "processos existentes descritos com outro vocabulario podem aparecer como ausentes. "
     "Lacunas e novos nos sugeridos exigem analise e aprovacao humana.")
+
+
+def aviso_cobertura(status_ref):
+    """Aviso do relatorio conforme o status dos nos do chassi de referencia."""
+    st = set(status_ref or [])
+    if st and st <= {"ativo"}:
+        base = ("> **Aviso.** O chassi de referencia (canonico/B_CHASSI_referencia.csv) esta "
+                "com status **ativo** (validado pelo responsavel). ")
+    else:
+        base = ("> **Aviso.** O chassi de referencia (canonico/B_CHASSI_referencia.csv) tem nos "
+                "com status **proposto**, ainda nao validados. ")
+    return base + _AVISO_LEXICAL
+
+
+AVISO_COBERTURA = aviso_cobertura(["proposto"])  # compatibilidade
 
 
 # ---------------------------------------------------------------------------
@@ -485,7 +500,7 @@ def render_md_cobertura(cob):
         L += ["_n/a: chassi de referencia (canonico/B_CHASSI_referencia.csv) nao encontrado; "
               "o peso da dimensao foi redistribuido._", ""]
         return L
-    L += [AVISO_COBERTURA, ""]
+    L += [aviso_cobertura(cob.get("referencia_status")), ""]
     tipo = cob["tipo_instituicao"] or "(todos os tipos)"
     ats = ", ".join(cob["atividades"]) if cob["atividades"] else "todas"
     tfs = ", ".join(cob["tipos_fundo"]) if cob["tipos_fundo"] else "todos"

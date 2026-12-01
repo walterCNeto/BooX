@@ -421,7 +421,8 @@ with tab_gap:
         st.info(
             "O gap regulatório cruza os **testes canônicos aplicáveis** ao tipo de instituição "
             "com o que o banco **declara executar** (B_TESTES_execucao). "
-            "Testes BSM PQO 2025 Cap 1 estão **ativos e rastreados**; seeds ainda estão como proposto."
+            "Testes **ativos** tiveram o texto conferido com a norma e foram aprovados pelo responsável; "
+            "testes **propostos** aguardam essa validação. O percentual validado abaixo mostra a proporção."
         )
 
     rel = analisar_gap(pasta, tipo_instituicao=tipo,
@@ -665,8 +666,12 @@ with tab_chassi:
         if cob is None:
             st.info("Chassi de referência não encontrado no canônico: cobertura n/a.")
         else:
+            _st_ref = set(cob.get("referencia_status") or [])
+            _txt_ref = ("O chassi de referência está **ativo** (validado pelo responsável), mas o casamento com o B1 é "
+                        if _st_ref and _st_ref <= {"ativo"} else
+                        "O chassi de referência tem nós **propostos**, ainda não validados, e o casamento com o B1 é ")
             st.warning(
-                "O chassi de referência está **proposto** até validação, e o casamento com o B1 é "
+                _txt_ref +
                 "**lexical** (TF-IDF sobre termos): nomes parecidos podem casar processos diferentes, "
                 "e processos descritos com outro vocabulário podem aparecer como ausentes."
             )
@@ -775,13 +780,14 @@ with tab_canon:
         ativos = [t for t in ts if t.get("status") == "ativo"]
         propostos = [t for t in ts if t.get("status") == "proposto"]
         st.caption(
-            f"**{len(ts)} testes canônicos** — {len(ativos)} ativos rastreados (BSM PQO 2025 Cap 1) e {len(propostos)} seeds propostos."
+            f"**{len(ts)} testes canônicos** — {len(ativos)} ativos (texto conferido com a norma e aprovados "
+            f"pelo responsável) e {len(propostos)} propostos (aguardando validação)."
         )
-        status_filtro = st.radio("Status", ["Todos", "Ativo (rastreado)", "Proposto (seed)"], horizontal=True)
+        status_filtro = st.radio("Status", ["Todos", "Ativo", "Proposto"], horizontal=True)
         df_src = ts
-        if status_filtro == "Ativo (rastreado)":
+        if status_filtro == "Ativo":
             df_src = ativos
-        elif status_filtro == "Proposto (seed)":
+        elif status_filtro == "Proposto":
             df_src = propostos
         df = pd.DataFrame(df_src)[
             ["id", "regulador", "norma_id", "artigo", "titulo", "criticidade",

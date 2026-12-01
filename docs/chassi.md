@@ -322,8 +322,10 @@ O resultado é determinístico: a mesma entrada produz as mesmas saídas.
   CH.OPE para P.TES (0,204). Com isso, CH.RIS.OPE.CAP passava a parcial com o P0 "Operações"
   e CH.AUD.INT.PLA com "Controles internos". Com 0,25 sobram só casamentos plausíveis (o menor
   é CH.OUV para P.CIN, 0,254), mas o corte foi calibrado em um único exemplo.
-- O **chassi de referência e o vínculo teste → P2 estão `proposto`**: a nota de cobertura
-  herda a qualidade desse mapeamento, ainda não validado.
+- O **chassi de referência e o vínculo teste → P2** foram validados pelo responsável e estão
+  `ativo` desde o canônico 1.12.1 (aprovação em lote, sem ajustes). A nota de cobertura herda a
+  qualidade desse mapeamento; o aviso do relatório mostra **proposto** sempre que algum nó
+  voltar a esse status.
 - **Pai sugerido.** Abaixo do P0, o pai exige sim ≥ 0,12. Sem esse corte, o pai mais similar
   tendia a ser um nó profundo sem relação com o assunto (no sintético, administração de fundos
   ia para `P.CNF.PLD.LIS.PEP`, P4, com o novo nó em P5). O recuo para o P0 exige
