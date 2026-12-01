@@ -6,6 +6,9 @@ Versionamento semantico do vocabulario canonico.
 - **MINOR** (x.Y.0): adicao de novos IDs (aditivo, nao quebra de-paras).
 - **MAJOR** (X.0.0): deprecacao de IDs em uso ou mudanca incompativel.
 
+## 1.12.1 - PATCH
+- Chassi de referencia promovido a `ativo`: 147 nos (14 P0, 44 P1, 89 P2) e 510 vinculos teste -> subprocesso, aprovados em lote pelo responsavel por meio do roteiro de validacao, sem ajustes.
+
 ## 1.12.0 - MINOR
 - Novo `B_CHASSI_referencia.csv`: chassi de referencia com 147 nos de processo (14 P0, 44 P1, 89 P2), todos `proposto`, com descricao, termos-chave e areas canonicas (`area_ids`).
 - Novo `B_CHASSI_vinculo_teste.csv`: cada um dos 510 testes canonicos vinculado a exatamente um P2 do chassi de referencia (`proposto`).

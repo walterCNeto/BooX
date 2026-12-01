@@ -4,6 +4,9 @@ Todas as mudanças notáveis do BooX são documentadas aqui.
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/).
 
+## 1.12.1 - PATCH
+- Chassi de referencia promovido a `ativo`: 147 nos (14 P0, 44 P1, 89 P2) e 510 vinculos teste -> subprocesso, aprovados em lote pelo responsavel por meio do roteiro de validacao, sem ajustes.
+
 ## [0.4.0] — 2026-12-01 (pacote) · canônico 1.12.0
 
 ### Diagnóstico de chassi — fase 3: cobertura regulatória
