@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "boox-ro"
-version = "0.2.1"
+version = "0.3.0"
 description = "Framework open-source de gestao de risco operacional e controles internos para instituicoes financeiras brasileiras"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -26,7 +26,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Topic :: Office/Business :: Financial",
 ]
-# NOTA: A engine de calculo (compute, render, suficiencia, gap_regulatorio)
+# NOTA: A engine de calculo (compute, render, suficiencia, gap_regulatorio, chassi)
 # roda APENAS com a biblioteca padrao do Python. Zero dependencias de rede.
 # openpyxl e usado so no gerador de templates (opcional).
 dependencies = []
@@ -43,6 +43,7 @@ Issues = "https://github.com/walterCNeto/BooX/issues"
 [project.scripts]
 boox = "boox.__main__:main"
 boox-gap = "boox.gap_regulatorio:main"
+boox-chassi = "boox.chassi:main"
 boox-app = "boox.app_launcher:main"
 
 [tool.setuptools.packages.find]

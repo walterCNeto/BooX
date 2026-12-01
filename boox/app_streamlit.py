@@ -33,6 +33,7 @@ from boox.render import render_20box, render_csv, render_parecer
 from boox.suficiencia import analisar, render_md
 from boox.gap_regulatorio import analisar as analisar_gap, render_md as render_gap_md
 from boox import _campos as campos_mod
+from boox import chassi as chassi_mod
 
 DEMO_PASTA = str(ROOT / "examples" / "banco_modelo_sa")
 CANONICO = str(ROOT / "canonico")
@@ -263,8 +264,8 @@ canon = carregar_canonico()
 # ---------------------------------------------------------------------------
 # Abas
 # ---------------------------------------------------------------------------
-tab_mapa, tab_gap, tab_suf, tab_canon = st.tabs(
-    ["🗺️ 20-box", "📋 Gap Regulatório", "🔎 Suficiência", "📚 Canônico"]
+tab_mapa, tab_gap, tab_suf, tab_chassi, tab_canon = st.tabs(
+    ["🗺️ 20-box", "📋 Gap Regulatório", "🔎 Suficiência", "🧱 Chassi", "📚 Canônico"]
 )
 
 # ===========================================================================
@@ -572,6 +573,82 @@ with tab_suf:
     c2.metric("Indicadores", counts["indicadores"])
     c3.metric("Externos", counts["externos"])
     c4.metric("B_MAP", counts["bmap"])
+
+# ===========================================================================
+# ABA CHASSI — qualidade da hierarquia de processos (B1)
+# ===========================================================================
+with tab_chassi:
+    import pandas as pd
+    b1_path = os.path.join(pasta, "B1_processos.csv")
+    if not os.path.exists(b1_path):
+        st.info("B1_processos.csv não foi carregado; usando o B1 da Demo.")
+        b1_path = os.path.join(DEMO_PASTA, "B1_processos.csv")
+
+    st.caption(
+        "Diagnóstico de chassi (fase 1): avalia a hierarquia de processos P0–P4 do B1 em "
+        "estrutura, gradiente de informação e forma do texto. **Tudo é sugestão** — as ações "
+        "exigem aprovação humana, e o índice mede a qualidade da descrição e a coerência da "
+        "hierarquia, não a existência ou a eficácia dos processos."
+    )
+    cc1, cc2 = st.columns(2)
+    nivel_alvo = cc1.number_input("Nível alvo das folhas", min_value=1, max_value=6, value=4, step=1)
+    usar_corpus = cc2.checkbox("Usar testes canônicos no corpus de informação", value=True)
+
+    try:
+        rel_ch = chassi_mod.analisar_chassi(b1_path, nivel_alvo=int(nivel_alvo),
+                                            usar_corpus_canonico=usar_corpus)
+    except Exception as e:
+        st.error(f"Não consegui analisar o B1: {e}")
+        rel_ch = None
+
+    if rel_ch:
+        def _f3(x):
+            return "—" if x is None else f"{x:.3f}".replace(".", ",")
+        c1, c2, c3, c4 = st.columns(4)
+        for col, lab, val in ((c1, "Índice do chassi", rel_ch["indice"]),
+                              (c2, "Estrutura", rel_ch["score_estrutura"]),
+                              (c3, "Gradiente", rel_ch["score_gradiente"]),
+                              (c4, "Forma", rel_ch["score_forma"])):
+            col.markdown(f'<div class="metric-tile"><p class="lab">{lab}</p><p class="val">{_f3(val)}</p></div>',
+                         unsafe_allow_html=True)
+
+        st.markdown("### Curva de bits por nível")
+        curva = pd.DataFrame(rel_ch["curva_bits"])
+        if not curva.empty:
+            curva["nivel"] = curva["nivel"].map(lambda n: f"P{n}")
+            st.line_chart(curva.set_index("nivel")[["media_bits", "mediana_bits"]])
+        for al in rel_ch["alertas_gradiente"]:
+            st.warning(al)
+
+        st.markdown("### Índice por P0")
+        st.dataframe(pd.DataFrame(rel_ch["por_p0"]), use_container_width=True, hide_index=True)
+
+        st.markdown("### Problemas e ações sugeridas")
+        filtro = st.multiselect("Ações", chassi_mod.PRIORIDADE_ACAO,
+                                default=[a for a in chassi_mod.PRIORIDADE_ACAO if a != "ok"])
+        prob = [{"id": n["id"], "nível": "?" if n["nivel"] is None else f"P{n['nivel']}",
+                 "nome": n["nome"], "ação": n["acao"], "motivo": n["motivo"],
+                 "bits": n["bits"], "ganho_bits": n["ganho_bits"],
+                 "forma detectada": n["forma_detectada"], "forma esperada": n["forma_esperada"]}
+                for n in rel_ch["nos"] if n["acao"] in filtro]
+        if prob:
+            st.dataframe(pd.DataFrame(prob), use_container_width=True, hide_index=True)
+        else:
+            st.success("Nenhum nó com as ações selecionadas.")
+
+        d1, d2, d3 = st.columns(3)
+        d1.download_button("⬇️ Diagnóstico (.md)", data=chassi_mod.render_md(rel_ch).encode("utf-8"),
+                           file_name="chassi_diagnostico.md", mime="text/markdown",
+                           use_container_width=True)
+        d2.download_button("⬇️ B1_sugerido (.csv)", data=chassi_mod.csv_sugerido(rel_ch).encode("utf-8"),
+                           file_name="B1_sugerido.csv", mime="text/csv", use_container_width=True)
+        xb = chassi_mod.xlsx_sugerido(rel_ch)
+        if xb is not None:
+            d3.download_button("⬇️ B1_sugerido (.xlsx)", data=xb, file_name="B1_sugerido.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               use_container_width=True)
+        else:
+            d3.caption("Instale openpyxl para baixar o .xlsx.")
 
 # ===========================================================================
 # ABA 4 — CANONICO

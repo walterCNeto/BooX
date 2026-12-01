@@ -4,6 +4,25 @@ Todas as mudanças notáveis do BooX são documentadas aqui.
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/).
 
+## [0.3.0] — 2026-12-01 (pacote)
+
+### Diagnóstico de chassi — fase 1
+
+#### Adicionado
+- `boox/chassi.py` e comando `boox-chassi <pasta_ou_B1.csv> --out <dir> [--nivel-alvo N] [--sem-corpus]`:
+  avalia a qualidade da hierarquia de processos do B1 (P0–P4) em estrutura (0,40), gradiente de
+  informação (0,35) e forma do texto por nível (0,25), com índice detalhado por P0. Só biblioteca padrão;
+  openpyxl opcional para o `.xlsx`.
+- Saídas: `chassi_diagnostico.md`, `chassi_diagnostico.json`, `B1_sugerido.csv` (e `.xlsx`) com ação
+  sugerida por nó (`ok`, `revisar_estrutura`, `detalhar`, `renomear`, `revisar_tipo`). Tudo como sugestão
+  sujeita a aprovação humana.
+- `examples/chassi_exemplo/`: B1 sintético com 7 defeitos deliberados.
+- Aba "Chassi" no app Streamlit (índice, notas, curva de bits por nível, problemas e downloads).
+- `tests/test_chassi.py` (unittest) e `docs/chassi.md` com a especificação e as fórmulas.
+
+#### Mudado
+- Versão do pacote para 0.3.0. O canônico não foi alterado.
+
 ## 1.11.8 - PATCH
 - Promovidos a `ativo` 36 testes revisados pelo responsavel: Res. CVM 30, Res. CVM 161 e Regras e Procedimentos de Suitability da ANBIMA (Nº 01/2019, alteradas pelas Nº 06/21), todos de criticidade alta.
 - Os demais testes dessas normas seguem `proposto`; os testes de exemplo TST.SEED.* (sem artigo citado) tambem.
