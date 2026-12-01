@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "boox-ro"
-version = "0.4.0"
+version = "0.5.0"
 description = "Framework open-source de gestao de risco operacional e controles internos para instituicoes financeiras brasileiras"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -44,6 +44,7 @@ Issues = "https://github.com/walterCNeto/BooX/issues"
 boox = "boox.__main__:main"
 boox-gap = "boox.gap_regulatorio:main"
 boox-chassi = "boox.chassi:main"
+boox-relatorio = "boox.relatorio_artigo:main"
 boox-app = "boox.app_launcher:main"
 
 [tool.setuptools.packages.find]

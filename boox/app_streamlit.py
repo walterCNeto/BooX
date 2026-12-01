@@ -34,6 +34,7 @@ from boox.suficiencia import analisar, render_md
 from boox.gap_regulatorio import analisar as analisar_gap, render_md as render_gap_md
 from boox import _campos as campos_mod
 from boox import chassi as chassi_mod
+from boox import relatorio_artigo as relatorio_mod
 
 DEMO_PASTA = str(ROOT / "examples" / "banco_modelo_sa")
 DEMOS_CHASSI = {
@@ -736,6 +737,42 @@ with tab_chassi:
                                use_container_width=True)
         else:
             d3.caption("Instale openpyxl para baixar o .xlsx.")
+
+        # --- Relatorio em formato de artigo (LaTeX/PDF) -------------------
+        st.markdown("### Relatório em formato de artigo")
+        caminho_rel = b1_path if up_b1 is not None else os.path.dirname(b1_path)
+        rot_rel, partes_rel = relatorio_mod.descrever_escopo(caminho_rel, tipo_instituicao=tipo)
+        st.caption(f"**{rot_rel}.** O relatório vai conter: " + "; ".join(partes_rel) +
+                   ". O conteúdo se adapta ao que foi carregado: com a instância completa "
+                   "(B1, vínculos processo × risco, controles e execuções), entra a avaliação integrada.")
+        inst_nome = st.text_input("Nome da instituição no relatório", value="", key="rel_inst",
+                                  placeholder="(opcional — padrão: nome da pasta ou do README)")
+        if st.button("Gerar relatório (PDF)", key="rel_gerar"):
+            with st.spinner("Montando o artigo e compilando o LaTeX..."):
+                try:
+                    ctx_rel = relatorio_mod.montar_contexto(
+                        caminho_rel, tipo_instituicao=tipo, atividades=filtro_ativs,
+                        tipos_fundo=filtro_tfs, nivel_alvo=int(nivel_alvo),
+                        instituicao=inst_nome.strip() or None)
+                    tex_rel = relatorio_mod.gerar_tex(ctx_rel)
+                    st.session_state["_rel_tex"] = tex_rel
+                    st.session_state["_rel_pdf"] = relatorio_mod.compilar_pdf(tex_rel)
+                except Exception as e:  # pragma: no cover
+                    st.error(f"Não consegui gerar o relatório: {e}")
+                    st.session_state["_rel_tex"] = None
+                    st.session_state["_rel_pdf"] = None
+        if st.session_state.get("_rel_tex"):
+            r1, r2 = st.columns(2)
+            if st.session_state.get("_rel_pdf"):
+                r1.download_button("⬇️ Relatório (.pdf)", data=st.session_state["_rel_pdf"],
+                                   file_name="relatorio_chassi.pdf", mime="application/pdf",
+                                   use_container_width=True)
+            else:
+                r1.info("Compilador LaTeX indisponível neste ambiente: baixe o .tex e compile "
+                        "localmente (pdflatex) ou no Overleaf.")
+            r2.download_button("⬇️ Fonte LaTeX (.tex)", data=st.session_state["_rel_tex"].encode("utf-8"),
+                               file_name="relatorio_chassi.tex", mime="application/x-tex",
+                               use_container_width=True)
 
 # ===========================================================================
 # ABA 4 — CANONICO

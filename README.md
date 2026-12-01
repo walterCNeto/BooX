@@ -140,6 +140,13 @@ uma linha `acao=novo` com o pai sugerido e a base normativa. São sugestões: ex
 qualidade da descrição, não a existência ou a eficácia dos processos. Também disponível
 na aba "Chassi" do app. Especificação e fórmulas em [`docs/chassi.md`](docs/chassi.md).
 
+
+### Relatório em formato de artigo
+
+`boox-relatorio <pasta_ou_B1.csv> --tipo <tipo> --out <dir>` gera um artigo em LaTeX/PDF
+com o diagnóstico de chassi e, quando a instância está completa, a avaliação integrada
+(20-box e gap regulatório). Detalhes em [docs/relatorio.md](docs/relatorio.md).
+
 ## Estrutura do repositório
 
 ```

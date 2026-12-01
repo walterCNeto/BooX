@@ -4,6 +4,12 @@ Todas as mudanças notáveis do BooX são documentadas aqui.
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/).
 
+## 0.5.0
+
+- Relatorio em formato de artigo (LaTeX/PDF) do diagnostico de chassi: `boox/relatorio_artigo.py`, comando `boox-relatorio` e botao na aba Chassi do app. Um unico relatorio que se adapta ao que foi carregado (diagnostico de chassi com cobertura regulatoria ou avaliacao integrada com 20-box, gap e leitura integrada), com referencial teorico e regulatorio, metodologia, resultados, conclusao gerada por regras, recomendacoes, limitacoes e apendices.
+- `packages.txt` com TeX Live minimo para o Streamlit Community Cloud; sem compilador, o app entrega o `.tex`.
+- Documentacao em `docs/relatorio.md`; testes em `tests/test_relatorio_artigo.py`.
+
 ## 1.12.1 - PATCH
 - Chassi de referencia promovido a `ativo`: 147 nos (14 P0, 44 P1, 89 P2) e 510 vinculos teste -> subprocesso, aprovados em lote pelo responsavel por meio do roteiro de validacao, sem ajustes.
 
